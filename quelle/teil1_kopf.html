@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plauenscher Grund · 3D</title>
+<style>
+:root{--papier:#f4efe4;--flaeche:#fffaf0;--tinte:#2a241c;--matt:#6e6352;--linie:#ddd2bc;--akzent:#8a4a2a}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--tinte);font:15px/1.5 Georgia,'Times New Roman',serif}
+#c{display:block;width:100vw;height:100vh}
+.hud{position:fixed;pointer-events:none}
+#zeit{left:14px;top:12px;font:500 14px Georgia,serif;background:rgba(30,22,14,.62);color:#f8f0e0;padding:5px 12px;border-radius:999px}
+#ort{right:14px;top:12px;max-width:44vw;text-align:right;font:500 14px Georgia,serif;background:rgba(30,22,14,.62);color:#f8f0e0;padding:5px 12px;border-radius:12px}
+#ort small{display:block;font-size:12px;opacity:.8}
+#meldung{left:50%;bottom:54px;transform:translateX(-50%);width:min(620px,calc(100vw - 24px));background:rgba(255,250,238,.96);color:#2a241c;border-radius:10px;padding:10px 14px;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;transition:opacity .4s}
+#tasten{left:14px;bottom:12px;font-size:12px;color:#f8f0e0;opacity:.8;text-shadow:0 1px 2px #000}
+#fadenkreuz{left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;line-height:1;opacity:.85;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+#betrachten{right:14px;top:50%;transform:translateY(-50%);width:min(320px,34vw);background:rgba(255,250,238,.95);color:#2a241c;border-radius:12px;padding:12px 16px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+#betrachten p{margin:6px 0}
+#betrachten .klein{font-size:12px}
+#ohnmacht{inset:0;background:#000;opacity:0}
+#hinweis{left:50%;top:calc(50% + 20px);transform:translateX(-50%);font:500 13px Georgia,serif;color:#fffaf0;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap}
+#rucksack{left:14px;top:46px;font:500 13px Georgia,serif;background:rgba(30,22,14,.62);color:#f8f0e0;padding:4px 12px;border-radius:999px}
+#rot{inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(140,0,0,.85));opacity:0}
+.panel{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,14,8,.66);z-index:10}
+.panel[hidden]{display:none}
+.karte{background:var(--papier);max-width:760px;width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;padding:24px 30px;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5);box-sizing:border-box}
+.karte h1{font-weight:400;font-size:30px;margin:0;letter-spacing:.02em}
+.karte h2{font-weight:400;font-size:22px;margin:0 0 6px}
+.karte .unter{color:var(--matt);margin:4px 0 14px}
+.karte table{border-collapse:collapse;font-size:14px;margin:8px 0}
+.karte td{padding:2px 12px 2px 0;vertical-align:top}
+.karte kbd{font:12px ui-monospace,Consolas,monospace;border:1px solid var(--linie);border-radius:4px;padding:0 4px;background:var(--flaeche)}
+.karte button{font:500 16px Georgia,serif;background:var(--akzent);color:#fffaf0;border:0;border-radius:999px;padding:8px 20px;margin:10px 10px 0 0;cursor:pointer}
+.karte button.leise{background:transparent;color:var(--tinte);border:1px solid var(--linie)}
+.klein{font-size:13px;color:var(--matt)}
+#kartenPanel .karte{max-width:min(1100px,96vw)}
+#kartenBild{display:block;max-width:100%;max-height:calc(100vh - 210px);margin:0 auto;border-radius:10px;border:1px solid var(--linie);cursor:pointer;background:#e8dfc8}
+.fund{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.fund canvas{border-radius:12px;max-width:100%}
+.fund .rechts{flex:1;min-width:220px}
+.fund h2{margin:0 0 6px}
+.karte button.klein{font-size:13px;padding:3px 11px;margin:3px 4px 0 0}
+.karte button.klein.leise{background:transparent;color:var(--tinte);border:1px solid var(--linie)}
+.karte button:disabled{opacity:.4;cursor:not-allowed}
+.zeile{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--linie);font-size:14px}
+.zeile:last-child{border-bottom:0}
+.zeile canvas{flex:none}
+.zeile .text{flex:1;min-width:0}
+.zeile .knoepfe{display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end;max-width:52%}
+.sterne{color:#c8961e;letter-spacing:1px}
+.fortschritt{height:6px;background:var(--linie);border-radius:3px;overflow:hidden;margin:4px 0 10px}
+.fortschritt i{display:block;height:100%;background:#8a6a3a}
+.abschnitt{margin-top:14px;border-top:1px solid var(--linie);padding-top:8px}
+.abschnitt h3{font-weight:400;font-size:18px;margin:0 0 4px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud" id="rot"></div>
+<div class="hud" id="ohnmacht"></div>
+<div class="hud" id="fadenkreuz">✋</div>
+<div class="hud" id="rucksack" hidden></div>
+<div class="hud" id="hinweis"></div>
+<div class="hud" id="betrachten" hidden></div>
+<div class="hud" id="zeit"></div>
+<div class="hud" id="ort"></div>
+<div class="hud" id="meldung"></div>
+<div class="hud" id="tasten">WASD gehen · Umschalt schneller · Maus umsehen · Linksklick/Enter klopfen · Rechtsklick sanft meißeln · E aufheben/reden/öffnen · B Bemme · R Rucksack · M Karte · L Lampe · Esc Pause</div>
+
+<div class="panel" id="start"><div class="karte">
+  <h1 id="startTitel">Plauenscher Grund · 1891</h1>
+  <p class="unter" id="startUnter">Du bist Ernst Fürchtegott Zschau (1828–1909), Oberlehrer im Ruhestand und Mineraliensammler in Dresden-Plauen. Du ziehst durch die Brüche des Plauenschen Grundes, fragst die Bruchmeister um Erlaubnis, kaufst den Arbeitern ihre Funde ab, handelst in Dresden und tauschst beim Isis-Abend im Felsenkeller. Nach Feierabend und sonntags sind die Brüche frei.</p>
+  <p class="klein" id="startKlein">Etappe 1: Das Tal ist begehbar – die Weißeritz, die Mühlen, die Albertbahn, der Felsenkeller, die Begerburg und alle Brüche an ihrer Stelle. Lose Blöcke kannst du schon zerklopfen; wo es glitzert, steckt eine Kluft darin. Waschen an der Weißeritz, Vitrine und Sammelkiste zu Hause, Verkauf bei Droop. In den Brüchen in Betrieb arbeiten Steinbrecher (Montag bis Sonnabend 7–16 Uhr). Während der Schicht brauchst du den Erlaubnisschein vom Bruchmeister (20 Pfennige, E). Gegen Mittag (11:40–12:00) und vor Feierabend (15:40–16:00) wird geschossen: Beim Horn sofort zur Arbeiterhütte!</p>
+  <table>
+    <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>gehen · <kbd>Umschalt</kbd> schneller</td></tr>
+    <tr><td><kbd>Maus</kbd></td><td>umsehen</td></tr>
+    <tr><td><kbd>Linksklick</kbd> / <kbd>Enter</kbd></td><td>losen Stein mit dem Fäustel zerklopfen – die Hand wird zum Hammer, wenn einer in Reichweite liegt</td></tr>
+    <tr><td><kbd>Rechtsklick</kbd></td><td>sanft meißeln – dauert länger, dafür bleiben die Kristalle heil. Maustaste gedrückt halten, dann geht es von selbst weiter</td></tr>
+    <tr><td><kbd>E</kbd></td><td>aufheben und ansehen, Türen öffnen, Vitrine, Sammelkiste, Waschschüssel, Arbeiterhütte – die Hand zeigt, was geht</td></tr>
+    <tr><td>Dresden</td><td>Bei Carl Droop (werktags 8–18) kaufen und verkaufen, im Felsenkeller abends (18–23) der Isis-Stammtisch mit Tausch, im Museum im Zwinger (werktags 9–17) Aufträge. Jede Saison hat sieben Tage ab Anfang Mai.</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Bemme essen – Klopfen kostet Kraft; zu Hause gibt es jeden Morgen drei neue</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Rucksack: Funde ansehen (Lupe), waschen, zu Hause in Vitrine oder Sammelkiste, bei Droop verkaufen</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Karte des Grundes – ein Klick auf einen Ort, und du gehst hin (die Zeit läuft weiter)</td></tr>
+    <tr><td><kbd>L</kbd></td><td>Lampe an/aus (nachts)</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
+  </table>
+  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button>
+</div></div>
+<div class="panel" id="pause" hidden><div class="karte"><h2>Pause</h2><p class="klein">Rucksack, Vitrine, Kiste, Geld und Spielzeit bleiben im Browser gespeichert.</p><button id="weiter">Weiter</button> <button class="leise" id="neuesSpiel">Neues Spiel</button></div></div>
+<div class="panel" id="kartenPanel" hidden><div class="karte">
+  <h2>Der Plauensche Grund</h2>
+  <p class="klein">Klick auf einen Bruch oder Ort: Zschau geht hin, die Zeit läuft dabei weiter. Esc oder M schließt die Karte.</p>
+  <canvas id="kartenBild" width="1100" height="680"></canvas>
+  <button class="leise" id="karteZu">Zurück</button>
+</div></div>
+
+<div class="panel" id="rucksackPanel" hidden><div class="karte">
+  <h2>Rucksack</h2>
+  <div id="rucksackInhalt"></div>
+  <button class="leise" id="rucksackZu">Zurück</button>
+</div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from "three";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+const $ = (id) => document.getElementById(id);
+const param = new URLSearchParams(location.search);
+const TEST = param.has("test");
+// Gegenwart (Etappe 5): Juliane Ramm in den stillgelegten Brüchen von heute; gewählt im Startbild, gemerkt im Browser
+const ZEIT_WAHL = "plauenscher-grund-3d-zeit";
+const HEUTE = param.has("heute") || (!param.has("damals") && localStorage.getItem(ZEIT_WAHL) === "heute");
