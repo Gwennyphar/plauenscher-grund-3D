@@ -10,6 +10,8 @@ STAND.laden = STAND.laden || {}; STAND.auftraege = STAND.auftraege || []; STAND.
 // ----- Räume: weit draußen gebaut, die Tür führt hinein und wieder hinaus -----
 const RAEUME = {};
 function baueRaum({id, x, z, b, t, h = 3.6, wand = "#d8ccb0", muster = "rgba(120,90,60,.3)", boden = 0x8a6a48, ort, tuerAussen, offen = () => true, zu = ""}) {
+  // Heute tragen die Räume ihre heutigen Namen (Börse, Senckenberg)
+  if (HEUTE && HEUTE_NAMEN[ort.name]) ort = {name: HEUTE_NAMEN[ort.name][0], zusatz: HEUTE_NAMEN[ort.name][1]};
   const tex = leinwand(256, 256, (g, w, hh) => { g.fillStyle = wand; g.fillRect(0, 0, w, hh); g.strokeStyle = muster; g.lineWidth = 3; for (let i = 0; i < w; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, hh); g.stroke(); } });
   tex.repeat.set(b / 3, 1);
   const gruppe = new THREE.Group(); gruppe.position.set(x, 0, z); scene.add(gruppe);
@@ -51,15 +53,20 @@ const LADEN_PLAETZE = [];
   for (let i = 0; i < 3; i++) { const bord = new THREE.Mesh(new THREE.BoxGeometry(5, 0.05, 0.4), holz); bord.position.set(0, 0.9 + i * 0.55, -2.8); g.add(bord); }
   for (let i = 0; i < 6; i++) LADEN_PLAETZE.push({x: laden.x - 1.8 + (i % 3) * 1.8 + (i >= 3 ? 0.4 : 0), y: 1.45 + Math.floor(i / 3) * 0.55, z: laden.z - 2.8});
   // Droop hinter der Theke, mit Schürze
-  const droop = figur({weste: 0x2a2a30, hose: 0x26262c, muetze: 0x2a2a2e, bart: 0x8a8478, meister: true}); droop.boden = 0; droop.g.position.set(laden.x, 0, laden.z - 1.4); g.parent.add(droop.g); pose(droop, "stehen", 0);
+  const droop = figur(HEUTE ? {hemd: 0x6a8a5a, weste: 0x3a4a3a, hose: 0x2a3a5a, muetze: 0x8a8478, haut: 0xe0b090, bart: null, modern: true} : {weste: 0x2a2a30, hose: 0x26262c, muetze: 0x2a2a2e, bart: 0x8a8478, meister: true}); droop.boden = 0; droop.g.position.set(laden.x, 0, laden.z - 1.4); g.parent.add(droop.g); pose(droop, "stehen", 0);
   const schuerze = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.7, 0.02), figurMat(0xe8e4d8)); schuerze.position.set(0, 0.95, 0.2); droop.koerper.add(schuerze);
   laden.droop = droop;
-  INTERAKTIONEN.push({x: laden.x, y: 1.5, z: laden.z - 1.3, r: 3.2, winkel: 0.5, text: "Carl Droop: Stufen verkaufen", wann: () => DRINNEN.raum === "laden", aktion: () => { meldung(`Droop: „Was haben Sie mir mitgebracht, ${anrede()}? Gewaschen zahle ich mehr.“`, 4); zeigeRucksackPanel(); }});
+  INTERAKTIONEN.push({x: laden.x, y: 1.5, z: laden.z - 1.3, r: 3.2, winkel: 0.5, text: HEUTE ? "Händler: Stufen verkaufen" : "Carl Droop: Stufen verkaufen", wann: () => DRINNEN.raum === "laden", aktion: () => { meldung(`${HEUTE ? "Händler" : "Droop"}: „Was haben Sie mir mitgebracht, ${anrede()}? Gewaschen zahle ich mehr.“`, 4); zeigeRucksackPanel(); }});
 }
 /// Droops Angebot für heute (wie ladenBestand im 2D-Spiel)
 function ladenBestand() {
   const tag = tagNummer();
   if (STAND.laden.tag === tag) return STAND.laden.bestand;
+
+  // Was gestern liegen blieb, kommt in Droops Lager (das taucht heute ohne Finder wieder auf)
+  if (!HEUTE && STAND.laden.bestand) {
+    STAND.droopLager = (STAND.droopLager || []).concat(STAND.laden.bestand.map(s => archivStufe(s, {id: "lager-" + s.id, finder: "", lager: true}))).slice(-30);
+  }
   const r = zufallAus(saatAus("laden" + tag)), sammelbar = BRUECHE.filter(b => b.kluft.length), bestand = [], jahr = jetzt().getFullYear();
   for (let k = 0; k < 5; k++) {
     const b = sammelbar[Math.floor(r() * sammelbar.length)], liste = b.kluft.concat(b.peg, b.erz).filter(m => MINERALE[m]), m = liste[Math.floor(r() * liste.length)], q = zufallsQualitaet(r, 0.1);
@@ -67,7 +74,18 @@ function ladenBestand() {
   }
   if (r() < 0.4) { const q = 2 + Math.floor(r() * 3); bestand.push({id: 70000 + tag * 10 + 6, m: "amethyst", bruch: "R", q, art: "kluft", schmutzig: false, preis: Math.max(1, Math.round(MINERALE.amethyst.wert * Q_FAKTOR[q] * 1.5))}); }
   if (jahr >= 1914 && r() < 0.6) { const echt = r() < 0.35, q = 3 + Math.floor(r() * 3); bestand.push({id: 70000 + tag * 10 + 7, m: "schwarzamethyst", bruch: "R", q, art: "hoehle", schmutzig: false, baryt: echt, falsch: !echt, preis: Math.round(MINERALE.schwarzamethyst.wert * Q_FAKTOR[q] * 1.3)}); }
-  STAND.laden = {tag, bestand: bestand.slice(0, 6)}; speichere();
+  const regal = bestand.slice(0, HEUTE ? 4 : 6);
+
+  // Heute: Stufen aus alten Sammlungen – was Zschau und Bindrich an Droop verkauft haben, mit Originaletikett
+  if (HEUTE) {
+    const erworben = new Set(STAND.droopErworben || []), archiv = leseArchiv(ARCHIV.droop, []).filter(s => MINERALE[s.m] && !erworben.has(s.id));
+    for (let n = 0; n < Math.min(2, archiv.length); n++) {
+      const a = archiv[(tag * 3 + n) % archiv.length];
+      if (regal.some(x => x.archivId === a.id)) continue;
+      regal.push(Object.assign({}, a, {id: 80000 + tag * 10 + n, archivId: a.id, schmutzig: false, alt: true, preis: Math.max(2, Math.round(MINERALE[a.m].wert * Q_FAKTOR[a.q] * 1.6))}));
+    }
+  }
+  STAND.laden = {tag, bestand: regal}; speichere();
   return STAND.laden.bestand;
 }
 let ladenModelle = [];
@@ -77,13 +95,21 @@ function zeigeLadenRegal() {
   ladenModelle = [];
   ladenBestand().forEach((s, i) => {
     const p = LADEN_PLAETZE[i], m = stufe3D(s); m.scale.setScalar(2.2); m.position.set(p.x, p.y - 0.5, p.z); m.rotation.y = i; scene.add(m); ladenModelle.push(m);
+    if (s.alt) ladenModelle.push(etikettVor(s, p.x + 0.12, p.y - 0.5, p.z + 0.14, 0.2));
     INTERAKTIONEN.push({ladenStufe: s, x: p.x, y: p.y - 0.4, z: p.z, r: 3.4, winkel: 0.25, text: `Ansehen: ${stufenTitel(s)} – ${s.preis} ${WAEHRUNG_KURZ}`, wann: () => DRINNEN.raum === "laden", aktion: () => {
-      betrachte(s, {neu: true, preis: s.preis, zusatz: s.m === "schwarzamethyst" ? `„Ein schwarzer Amethyst vom Plauenschen Grund“, sagt ${HEUTE ? "der Händler" : "Droop"}. Schau ihn dir unter der Lupe genau an!` : `${HEUTE ? "Der Händler" : "Droop"}: „${imBruchText(s.bruch)[0].toUpperCase() + imBruchText(s.bruch).slice(1)}, ${anrede()}. Ein schönes Stück.“`});
-      BLICK.nachKauf = () => { STAND.laden.bestand = STAND.laden.bestand.filter(x => x !== s); s.herkunft = "Carl Droop"; delete s.preis; speichere(); setTimeout(zeigeLadenRegal, 50); };
+      betrachte(s, {neu: true, preis: s.preis, zusatz: s.alt ? `Händler: „Aus einer alten Sammlung, mit Originaletikett.“ ${etikettText(s)}` : s.m === "schwarzamethyst" ? `„Ein schwarzer Amethyst vom Plauenschen Grund“, sagt ${HEUTE ? "der Händler" : "Droop"}. Schau ihn dir unter der Lupe genau an!` : `${HEUTE ? "Der Händler" : "Droop"}: „${imBruchText(s.bruch)[0].toUpperCase() + imBruchText(s.bruch).slice(1)}, ${anrede()}. Ein schönes Stück.“`});
+      BLICK.nachKauf = () => {
+        STAND.laden.bestand = STAND.laden.bestand.filter(x => x !== s); delete s.preis;
+
+        // Altes Stück: Finder und Funddatum bleiben auf dem Etikett, der Händler merkt sich, dass es weg ist
+        if (s.archivId) { STAND.droopErworben = (STAND.droopErworben || []).concat(s.archivId); s.herkunft = s.finder ? "Samml. " + s.finder : "alter Bestand Droop"; s.finder = s.finder || ""; }
+        else { s.herkunft = HEUTE ? "Mineralienbörse" : "Carl Droop"; s.finder = ""; }
+        speichere(); setTimeout(zeigeLadenRegal, 50);
+      };
     }});
   });
 }
-laden.beimBetreten = () => { zeigeLadenRegal(); meldung(`Droop: „Guten Tag, ${anrede()}! Heute habe ich ${ladenBestand().length} Stücke aus dem Grund im Regal.“`, 4); };
+laden.beimBetreten = () => { zeigeLadenRegal(); meldung(HEUTE ? `Am Stand „Stufen aus Altsammlungen“: „Guten Tag, ${anrede()}! ${ladenBestand().length} Stücke aus dem Plauenschen Grund – manche noch mit Originaletikett.“` : `Droop: „Guten Tag, ${anrede()}! Heute habe ich ${ladenBestand().length} Stücke aus dem Grund im Regal.“`, 5); };
 
 // ===================== Felsenkeller: Isis-Abend =====================
 const felsenkeller = baueRaum({id: "felsenkeller", x: 0, z: 1800, b: 11, t: 8, wand: "#c8b48c", muster: "rgba(90,60,30,.35)", boden: 0x5a4430, ort: {name: "Felsenkeller", zusatz: "Brauerei im Grund · abends von 18 bis 23 Uhr treffen sich hier die Mitglieder der Isis"}, tuerAussen: tuerVon("Felsenkeller")});
@@ -108,6 +134,7 @@ const isisDa = () => { const h = uhrStunden(); return h >= 18 && h < 23; };
 function isisNamen() {
   if (HEUTE) return ["Uwe vom Geologieverein", "Frau Dr. Heinze", "Thomas aus dem Klettergarten", "Steffen aus Freital", "ein Student der TU Dresden"];
   const jahr = jetzt().getFullYear(), namen = ["Gymnasiast Lehmann", "Apotheker Seidel"];
+  if (GEINITZ) namen.push("Oberlehrer Zschau");
   if (jahr <= 1917) namen.push("Hofrat Engelhardt"); if (jahr >= 1894) namen.push("Professor Kalkowsky");
   if (jahr >= 1900 && jahr < BINDRICH_AB) namen.push("der junge Bindrich"); if (jahr >= 1894 && jahr <= 1918) namen.push("Professor Doss aus Riga");
   if (jahr >= BINDRICH_AB) namen.push("Dr. Johannes Süß"); if (jahr >= 1915) namen.push("der junge Walther Fischer");
@@ -147,10 +174,12 @@ function isisTipp() {
   const jahr = jetzt().getFullYear(), tag = tagNummer(), tipps = [];
   tipps.push(wetterAm(tag + 1) === "regen" ? "Morgen soll es regnen. Danach lohnt es sich, am Wandfuß nach ausgebrochenen Brocken zu schauen!" : "Nach einem Regentag liegt oft etwas Loses unten an der Wand – meist angewittert, aber aufheben darf man es.");
   tipps.push("Wer unterhöhlt, dem kommt die Wand entgegen. Lieber mit dem Meißel arbeiten.");
+  if (!HEUTE && !GEINITZ && jahr <= GEINITZ_BIS) tipps.push("Professor Geinitz sucht Versteinerungen aus dem Pläner – oben im Ratssteinbruch und im Forsthausbruch liegt der Pläner auf dem Syenit.", "Geinitz sagt, am Hohen Stein brandete einst das Kreidemeer gegen die Syenitklippen.");
   tipps.push("In den Begerbrüchen steht der alte Beger oft selbst an der Bude. Ein Schein von ihm gilt für alle seine Brüche.");
   tipps.push("Droop zahlt für gewaschene Stücke deutlich mehr. Den Dreck vom Grund will keiner kaufen.");
   tipps.push("Auf der Heidenschanze schaut der Körner manchmal vormittags nach seinem Bruch.");
-  if (!istBindrich()) {
+  if (GEINITZ) tipps.push("Herr Professor, im Unteren Forsthausbruch liegt oben der Pläner auf dem Syenit – die Arbeiter werfen ihn mit dem Abraum hinunter.", "Am Hohen Stein, in der Mergeltasche der alten Brandungsklippe, steckt der Mergel voller Versteinerungen.", "Im Oberen Forsthausbruch bei Andrich kommt auch Pläner herunter – fragen Sie den Bruchmeister.", "Der Oberlehrer Zschau sammelt nur Minerale. Versteinerungen gibt er Ihnen gern.");
+  else if (!istBindrich()) {
     tipps.push(`${anrede()}, Ihre Kalkspäte aus dem Grund sind ja inzwischen berühmt!`, "Ihr Orthit damals, 1852 – den hatte vorher keiner im Grund gefunden.");
     if (jahr <= 1893) tipps.push("Wann schreiben Sie endlich für die Isis über die Zeolithe im Grund, Herr Professor?");
     if (jahr >= 1894 && jahr <= 1897) tipps.push("Der Doss aus Riga war wieder im Grund – im Hurbanschen Bruch sucht er Titanit, der zu Anatas geworden ist.");
@@ -173,14 +202,15 @@ felsenkeller.beimBetreten = () => meldung(isisDa() ? "Am Stammtisch sitzen die M
 function felsenkellerSchritt() { for (const p of ISIS) p.f.g.visible = isisDa(); }
 
 // ===================== Museum im Zwinger: Aufträge =====================
-const museum = baueRaum({id: "museum", x: 0, z: 1900, b: 14, t: 9, h: 5, wand: "#e4dcc8", muster: "rgba(150,130,100,.25)", boden: 0x9a8a72, ort: {name: "Museum im Zwinger", zusatz: "Mineralogisches Museum · sucht Stücke aus dem Plauenschen Grund · werktags 9–17 Uhr"}, tuerAussen: tuerVon("Museum im Zwinger"), offen: () => { const d = jetzt(), h = d.getHours(); return d.getDay() !== 0 && h >= 9 && h < 17; }, zu: "Das Museum im Zwinger hat geschlossen (werktags 9–17 Uhr)."});
+const museum = baueRaum({id: "museum", x: 0, z: 1900, b: 14, t: 9, h: 5, wand: "#e4dcc8", muster: "rgba(150,130,100,.25)", boden: 0x9a8a72, ort: {name: "Museum im Zwinger", zusatz: "Mineralogisches Museum · sucht Stücke aus dem Plauenschen Grund · werktags 9–17 Uhr"}, tuerAussen: tuerVon("Museum im Zwinger"), offen: () => { const d = jetzt(), h = d.getHours(); return GEINITZ || (d.getDay() !== 0 && h >= 9 && h < 17); }, zu: "Das Museum im Zwinger hat geschlossen (werktags 9–17 Uhr)."});
 {
   const g = museum.gruppe, glas = new THREE.MeshPhongMaterial({color: 0xe8f4ff, transparent: true, opacity: 0.15, shininess: 90});
   for (let i = 0; i < 4; i++) {
     const x = -4.5 + i * 3, sockel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.9), figurMat(0x5a4632)); sockel.position.set(x, 0.45, -2); g.add(sockel);
     const haube = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.7, 0.9), glas); haube.position.set(x, 1.25, -2); g.add(haube);
     kasten(museum.x + x - 0.8, museum.x + x + 0.8, museum.z - 2.5, museum.z - 1.5);
-    for (let k = 0; k < 2; k++) { const m = ["kalkspat", "titanit", "orthit", "laumontit", "amethyst", "natrolith", "molybdaenglanz", "schwerspat"][i * 2 + k]; if (!MINERALE[m]) continue; const s = stufe3D({id: 90000 + i * 2 + k, m, q: 4, bruch: "F"}); s.scale.setScalar(1.6); s.position.set(museum.x + x - 0.4 + k * 0.8, 0.92, museum.z - 2); scene.add(s); }
+    // Heute zeigen die Vitrinen Zschaus Sammlung (siehe teil4k_zeitreise.js), sonst den alten Museumsbestand
+    if (!(HEUTE && leseArchiv(ARCHIV.sammlung, []).length)) for (let k = 0; k < 2; k++) { const m = ["kalkspat", "titanit", "orthit", "laumontit", "amethyst", "natrolith", "molybdaenglanz", "schwerspat"][i * 2 + k]; if (!MINERALE[m]) continue; const s = stufe3D({id: 90000 + i * 2 + k, m, q: 4, bruch: "F"}); s.scale.setScalar(1.6); s.position.set(museum.x + x - 0.4 + k * 0.8, 0.92, museum.z - 2); scene.add(s); }
   }
   const kustos = figur({weste: 0x24262e, hose: 0x26262c, muetze: 0x18181c, bart: 0xa8a098, meister: true}); kustos.boden = 0; kustos.g.position.set(museum.x + 4.5, 0, museum.z + 1); kustos.g.rotation.y = -Math.PI / 2; scene.add(kustos.g); pose(kustos, "stehen", 0);
   INTERAKTIONEN.push({x: museum.x + 4.5, y: 1.5, z: museum.z + 1, r: 3.4, winkel: 0.5, text: "Kustos: Aufträge ansehen und Stücke abgeben", wann: () => DRINNEN.raum === "museum", aktion: redeMitKustos});
@@ -196,13 +226,23 @@ function pruefeAuftraege() {
   if (STAND.auftraege.length >= 3) return;
   if (!STAND.ersterAuftrag) { STAND.ersterAuftrag = true; STAND.auftraege.push({id: "a0", m: "molybdaenglanz", bruch: "J2", minQ: 4, frist: saisonEnde(tag) + SAISON_TAGE, lohn: 40}); return; }
   const r = zufallAus(saatAus("auftrag" + tag)), sammelbar = BRUECHE.filter(b => b.kluft.length), b = sammelbar[Math.floor(r() * sammelbar.length)];
+  if (!HEUTE && jetzt().getFullYear() <= GEINITZ_BIS && r() < 0.35) {
+    const fb = BRUECHE.find(x => x.id === (r() < 0.7 ? "R" : "F")), fl = (fb.fossil || []).filter(m => MINERALE[m]), fm = fl[Math.floor(r() * fl.length)];
+    STAND.auftraege.push({id: "g" + tag, m: fm, bruch: fb.id, minQ: 3, frist: saisonEnde(tag) - tag < 3 ? saisonEnde(tag) + SAISON_TAGE : saisonEnde(tag), lohn: Math.round(MINERALE[fm].wert * Q_FAKTOR[3] * 2.5 + 6), geinitz: true});
+    return;
+  }
   const liste = b.kluft.concat(b.peg, b.erz).filter(m => MINERALE[m] && MINERALE[m].wert >= 3);
   if (!liste.length) return;
   const m = liste[Math.floor(r() * liste.length)], minQ = 3 + (r() < 0.4 ? 1 : 0);
   STAND.auftraege.push({id: "a" + tag, m, bruch: b.id, minQ, frist: saisonEnde(tag) - tag < 3 ? saisonEnde(tag) + SAISON_TAGE : saisonEnde(tag), lohn: Math.round(MINERALE[m].wert * Q_FAKTOR[minQ] * 2.5 + 6)});
 }
 function redeMitKustos() {
+  // 1871 ist Geinitz selbst der Direktor: der Kustos legt seine Funde in die Vitrinen
+  if (GEINITZ) { meldung(`Kustos: „Herr Direktor! Was Sie aus dem Pläner mitbringen, kommt gleich mit Etikett in die Vitrinen.“ ${belegFehltText()}`, 9); zeigeRucksackPanel("Vitrine"); return; }
   pruefeAuftraege(); speichere();
+
+  // Nach Geinitz' Ruhestand nimmt der Kustos die Versteinerungen für dessen Sammlung an
+  if (!HEUTE && !geinitzImMuseum() && verkaufeFossilien("Der Kustos", true)) return;
   if (!STAND.auftraege.length) { meldung(`Kustos: „Im Moment suchen wir nichts, ${anrede()}. Schauen Sie in ein paar Tagen wieder vorbei.“`, 5); return; }
   for (const a of STAND.auftraege) {
     const s = STAND.rucksack.find(x => x.m === a.m && x.bruch === a.bruch && x.q >= a.minQ && !x.falsch);
@@ -460,9 +500,17 @@ function saisonSchritt() {
   if (j < alt) return;   // Zeit zurückgesetzt (neuer Spielstand): still übernehmen STAND.auftraege.forEach(a => a.frist = Math.max(a.frist, tagNummer()));
   let text = `Die Sammelsaison ${alt} ist vorbei, über den Winter ruhen die Brüche. Weiter im Mai ${j}!`;
   if (alt === ZSCHAU_ENDE || (alt < BINDRICH_AB && j >= BINDRICH_AB)) text = `Ernst Fürchtegott Zschau ist im Winter gestorben (1828–1909). Johannes Bindrich übernimmt seine Sammlung – Vitrine, Kiste und Rucksack – und sammelt im Grund weiter. Saison ${j}.`;
+  if (GEINITZ && j === 1872) text += " Der Rat zu Dresden hat den Unteren Forsthausbruch gekauft – von jetzt an heißt er Ratssteinbruch.";
+  if (GEINITZ && j === 1875) text += " Das letzte Jahr für das „Elbthalgebirge“ – was der Belegsammlung noch fehlt, sagt dir der Kustos.";
   if (j === 1911) text += " Im Ratssteinbruch schießen sie die Südwand vor – wer weiß, was dahinter steckt …";
   if (j === 1921) text += " Die Arbeiter im Ratssteinbruch munkeln von Hohlräumen hinter der Südwand. Beim nächsten Schuss dort könnte es so weit sein …";
   if (j === HIST_ENDE && alt === HIST_ENDE) return;
+
+  // Über den Winter sind die Brüche weiter in den Hang gewachsen: die Welt für das neue Jahr bauen (neu laden)
+  if (!HEUTE && !TEST && j !== BAUJAHR) {
+    STAND.minuten = ZEIT.minuten; STAND.naechsteMeldung = text; speichere();
+    $("startUnter").textContent = text; oeffne("start"); location.reload(); return;
+  }
   speichere(); meldung(text, 9);
   $("startTitel").textContent = "Plauenscher Grund · " + j;
 }

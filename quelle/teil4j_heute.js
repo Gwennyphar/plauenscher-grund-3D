@@ -318,7 +318,7 @@ function eintragen() {
   if (neueBrueche.length) texte.push(`${neueBrueche.length === 1 ? "ein Bruchfoto" : neueBrueche.length + " Bruchfotos"} (${neueBrueche.map(([id]) => id).join(", ")})`);
 
   // Eigenfunde mit Foto; der erste Nachweis eines Minerals aus einem Bruch zählt mehr
-  const funde = STAND.rucksack.concat(STAND.vitrine, STAND.kiste).filter(s => s && s.foto && s.herkunft === "selbst" && !s.eingetragen);
+  const funde = STAND.rucksack.concat(Object.values(STAND.vitrine), STAND.kiste).filter(s => s && s.foto && s.herkunft === "selbst" && !s.eingetragen);
   let erst = 0;
   for (const s of funde) {
     const schluessel = s.m + ":" + s.bruch, neu = !STAND.eingetragen[schluessel];

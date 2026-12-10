@@ -2,19 +2,19 @@
 // ===================== Zeit und Kalender =====================
 // Wie im 2D-Spiel laufen 2 Spielminuten je Sekunde. Zschaus erste Saison beginnt Montag, den 4. Mai 1891, früh am Morgen.
 const MINUTEN_JE_SEKUNDE = 2;
-const ZEIT = {start: new Date(HEUTE ? 2026 : 1891, 4, 4, 6, 30), minuten: 0};
+const ZEIT = {start: new Date(HEUTE ? 2026 : GEINITZ ? 1871 : 1891, 4, 4, 6, 30), minuten: 0};
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Sonnabend"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 // Sammelsaison wie im 2D-Spiel: jedes Jahr sieben Spieltage ab Anfang Mai, dann ruhen die Brüche bis zum nächsten Mai.
 // Zschau sammelt bis 1908, ab 1909 führt Johannes Bindrich die Sammlung weiter, bis zur Saison 1921.
-const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = HEUTE ? 9999 : 1921;
+const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = HEUTE ? 9999 : GEINITZ ? 1875 : 1921;
 const jahrVonTag = (n) => Math.min(HIST_ENDE, ZEIT.start.getFullYear() + Math.floor(n / SAISON_TAGE));
 function datumVonTag(n) { return new Date(jahrVonTag(n), 4, 4 + (jahrVonTag(n) === HIST_ENDE ? n - (HIST_ENDE - ZEIT.start.getFullYear()) * SAISON_TAGE : n % SAISON_TAGE)); }
 function jetzt() { const n = tagNummer(), d = datumVonTag(n); d.setMinutes(Math.round(ZEIT.minuten + 6.5 * 60 - n * 1440)); return d; }
 const istBindrich = () => !HEUTE && jetzt().getFullYear() >= BINDRICH_AB;
 const anrede = () => HEUTE ? "Frau Ramm" : istBindrich() ? "Herr Bindrich" : "Herr Professor";
 // Wer gerade sammelt (für Meldungen), und wie das Pausenbrot heißt
-const SPIELER = () => HEUTE ? "Juliane" : istBindrich() ? "Bindrich" : "Zschau";
+const SPIELER = () => HEUTE ? "Juliane" : GEINITZ ? "Geinitz" : istBindrich() ? "Bindrich" : "Zschau";
 const BROT = "Bemme", BROTE = "Bemmen";   // auch heute: in Dresden ist das Pausenbrot die Bemme
 const uhrStunden = () => { const d = jetzt(); return d.getHours() + d.getMinutes() / 60; };
 const tagNummer = () => Math.floor((ZEIT.minuten + 6.5 * 60) / 1440);
@@ -62,6 +62,7 @@ function setzeLicht() {
   sonne.target.position.copy(camera.position);
   sonne.color.setRGB(1, 0.85 + 0.15 * tag, 0.7 + 0.3 * tag);
   for (const m of FENSTER_MAT) m.emissiveIntensity = nachtFaktor > 0.6 ? 0.9 : nachtFaktor * 0.5;
+  for (const m of INNEN_MATS) { m.uniforms.hell.value = 0.8 + nachtFaktor * 0.15; m.uniforms.warm.value = nachtFaktor * 0.6; }
 
   // Im Kristallkeller ist es dunkel, nur am Spalt fällt etwas Tageslicht herein
   if (DRINNEN.raum === "keller") {
@@ -144,7 +145,7 @@ function ortJetzt() {
   const q = bruchBereich(zschau.x, zschau.z);
   if (q && HEUTE) return {name: "Ehemals " + bruchName(q) + ` (${q.b.id})`, zusatz: textHeute(q)};
   if (q) return {name: bruchName(q) + ` (${q.b.id})`, zusatz: (q.b.aktiv ? "in Betrieb – Schicht Montag bis Sonnabend 7–16 Uhr" : "stillgelegt") + (bruchAlterName(q) ? " · " + bruchAlterName(q) : "")};
-  if (imTunnel(zschau.x, zschau.z)) return {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
+  if (imTunnel(zschau.x, zschau.z)) return HEUTE ? {name: "Straßentunnel am Forsthaus", zusatz: "durch den Felssporn, wo früher die Albertbahn fuhr"} : {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
   const nah = BRUCH_ORTE.find(o => Math.hypot(o.eingang.x - zschau.x, o.eingang.z - zschau.z) < 22);
   if (nah) return {name: "Vor " + nah.b.name, zusatz: nah.b.lage};
   const g = GEBAEUDE.find(o => Math.hypot(o.x - zschau.x, o.z - zschau.z) < 32);
@@ -185,8 +186,19 @@ function geheHin(ziel) {
 const PANELE = ["start", "pause", "kartenPanel"];
 function oeffne(id) { pausiert = true; for (const p of PANELE) $(p).hidden = p !== id; if (document.pointerLockElement) document.exitPointerLock(); }
 function schliesse() { for (const p of PANELE) $(p).hidden = true; pausiert = false; if (!TEST) canvas.requestPointerLock(); }
-$("los").onclick = () => { schliesse(); meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6); };
-$("losBindrich").onclick = () => { ZEIT.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911; schliesse(); meldung("Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …", 8); };
+$("los").onclick = () => {
+  schliesse();
+
+  // Nach dem Neuladen zum Saisonwechsel steht die Meldung noch aus
+  if (STAND.naechsteMeldung) { meldung(STAND.naechsteMeldung, 9); delete STAND.naechsteMeldung; speichere(); return; }
+  meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6);
+};
+$("losBindrich").onclick = () => {
+  // Die Welt sieht 1911 anders aus (Brüche weiter im Hang, kein Bahntunnel mehr): Stand setzen und neu laden
+  ZEIT.minuten = STAND.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911;
+  STAND.naechsteMeldung = "Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …";
+  speichere(); location.reload();
+};
 $("weiter").onclick = schliesse; $("karteZu").onclick = schliesse;
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && !pausiert && !TEST) oeffne("pause"); });
 canvas.addEventListener("click", () => { if (!pausiert && document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
@@ -201,7 +213,7 @@ function schritt(dt) {
   bruchSchritt(dt);
   konkurrenzSchritt(dt);
   steinschlagSchritt(dt);
-  dresdenSchritt(dt); heuteSchritt(dt);
+  dresdenSchritt(dt); heuteSchritt(dt); zettelSchritt(); geinitzSchritt();
   for (const r of MUEHLRAEDER) r.rotation.z -= dt * 0.8;
   bewegeRegen(dt);
 }
@@ -217,6 +229,6 @@ function schleife(t) {
   if (!pausiert) schritt(dt);
   else { camera.position.set(zschau.x, zschau.y + 1.65, zschau.z); camera.rotation.set(zschau.nick, zschau.gier, 0, "YXZ"); }
   zeigeHud(dt);
-  renderer.render(scene, camera);
+  portalSchritt(); renderer.render(scene, camera);
   requestAnimationFrame(schleife);
 }

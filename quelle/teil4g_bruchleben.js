@@ -153,7 +153,7 @@ function redeMitArbeiter(b, p) {
   const q = b.q, tag = tagNummer();
   if (p.angebotTag !== tag) {
     p.angebotTag = tag;
-    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = alleMinerale(q.b).filter(m => !MINERALE[m].fossil);
+    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = sammelMinerale(q.b);
     p.angebot = minerale.length && r() < 0.45 ? Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(r() * minerale.length)], q: zufallsQualitaet(r, 0.1), bruch: q.b.id, art: "kluft", schmutzig: r() < 0.6, herkunft: "Steinbrecher", datum: datumKurz()}, {}) : null;
     if (p.angebot) Object.assign(p.angebot, fundZusatz(p.angebot.m, q.b));
   }
@@ -218,12 +218,12 @@ function frischesHaufwerk(q, punkt) {
     let x = punkt.x + Math.cos(w) * a, z = punkt.z + Math.sin(w) * a;
     if (bruchInnen(q, x, z) < wandVor(q, 40) + 1) { x = punkt.x - q.ux * (4 + i); z = punkt.z - q.uz * (4 + i); }
     if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); b.glitzer = null; }
-    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll});
+    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll, versetzt: true});
     b.kasten = b.gr > 0.4 ? kasten(x - b.gr * 0.75, x + b.gr * 0.75, z - b.gr * 0.75, z + b.gr * 0.75) : null;
     m.compose(new THREE.Vector3(x, b.y, z), dreh.setFromAxisAngle(ach, b.dreh), new THREE.Vector3(b.sx, b.sy, b.sz)); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
 
     // Frisch aufgerissene Klüfte: öfter etwas drin, und es glitzert
-    const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil);
+    const minerale = sammelMinerale(q.b);
     b.fund = minerale.length && Math.random() < 0.5 ? {m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random, 0.05)} : null;
     if (b.fund && Math.random() < 0.6) { const s = new THREE.Sprite(GLITZER_MAT.clone()); s.position.set(x, b.y + b.sy * 1.05 + 0.08, z); s.userData = {phase: Math.random() * 6, block: b}; scene.add(s); GLITZER.push(s); b.glitzer = s; }
   });
@@ -321,7 +321,7 @@ function bruchSchritt(dt) {
     STAND.dachTag = tag;
     for (const id of Object.keys(STAND.bekannt)) {
       const q = BRUCH_ORTE.find(o => o.b.id === id); if (!q || jetzt().getDay() === 0 || Math.random() > 0.2) continue;
-      const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil); if (!minerale.length) continue;
+      const minerale = sammelMinerale(q.b); if (!minerale.length) continue;
       const s = Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random), bruch: id, art: "kluft", schmutzig: true, herkunft: "von den Arbeitern", datum: datumKurz()}, {});
       (STAND.dach[id] = STAND.dach[id] || []).push(s); if (typeof STAND.dachGeprueft[id] !== "number") STAND.dachGeprueft[id] = tag;
     }

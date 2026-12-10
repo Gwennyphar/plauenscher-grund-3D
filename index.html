@@ -85,7 +85,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--tinte
     <tr><td><kbd>L</kbd></td><td>Lampe an/aus (nachts)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
   </table>
-  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button>
+  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button> <button class="leise" id="losGeinitz">Prolog: Geinitz 1871</button>
 </div></div>
 <div class="panel" id="pause" hidden><div class="karte"><h2>Pause</h2><p class="klein">Rucksack, Vitrine, Kiste, Geld und Spielzeit bleiben im Browser gespeichert.</p><button id="weiter">Weiter</button> <button class="leise" id="neuesSpiel">Neues Spiel</button></div></div>
 <div class="panel" id="kartenPanel" hidden><div class="karte">
@@ -109,7 +109,9 @@ const param = new URLSearchParams(location.search);
 const TEST = param.has("test");
 // Gegenwart (Etappe 5): Juliane Ramm in den stillgelegten Brüchen von heute; gewählt im Startbild, gemerkt im Browser
 const ZEIT_WAHL = "plauenscher-grund-3d-zeit";
-const HEUTE = param.has("heute") || (!param.has("damals") && localStorage.getItem(ZEIT_WAHL) === "heute");
+const HEUTE = param.has("heute") || (!param.has("damals") && !param.has("geinitz") && localStorage.getItem(ZEIT_WAHL) === "heute");
+// Prolog 1871: Hanns Bruno Geinitz sammelt eine Saison lang Versteinerungen
+const GEINITZ = !HEUTE && !param.has("damals") && (param.has("geinitz") || localStorage.getItem(ZEIT_WAHL) === "geinitz");
 
 // ===================== Daten aus dem 2D-Spiel (plauenscher_grund.html, unverändert übernommen) =====================
 // ===== Minerale (Namen wie auf plauenschergrund.de) =====
@@ -272,6 +274,30 @@ const KARTE = { lngMin: 13.6715, lngMax: 13.7065, latMin: 51.0165, latMax: 51.03
 let saat = 1891;
 function zufall() { saat = (saat * 1664525 + 1013904223) >>> 0; return saat / 4294967296; }
 
+// ===================== Baujahr: für welches Jahr wird die Welt gebaut? =====================
+// Die Brüche fressen sich Jahr für Jahr in den Hang, Straße, Bahn und Tunnel kommen und gehen. Gebaut wird die Welt für das
+// Jahr des Spielstands; beim Saisonwechsel lädt das Spiel neu (siehe saisonSchritt). Test: ?jahr=1860
+const BAUJAHR = (() => {
+  if (HEUTE) return 2026;
+  if (GEINITZ) {
+    try { const s = JSON.parse(localStorage.getItem("plauenscher-grund-3d-geinitz") || "{}"), tag = Math.floor(((s.minuten || 0) + 390) / 1440); return Math.min(1875, 1871 + Math.floor(tag / 7)); } catch (e) { return 1871; }
+  }
+  if (param.has("jahr")) return +param.get("jahr");
+  try {
+    const s = JSON.parse(localStorage.getItem("plauenscher-grund-3d") || "{}"), tag = Math.floor(((s.minuten || 0) + 390) / 1440);
+    return Math.min(1921, 1891 + Math.floor(tag / 7));
+  } catch (e) { return 1891; }
+})();
+const STRASSE_AB = 1809, BAHN_AB = 1855, TUNNEL_WEG_AB = 1895;
+
+// Zerklopfte Blöcke bleiben weg – über alle Jahre bis in die Gegenwart (was Zschau und Bindrich liegen ließen, liegt heute noch da)
+const ZERKLOPFT = new Set();
+for (const schluessel of HEUTE ? ["plauenscher-grund-3d-geinitz", "plauenscher-grund-3d", "plauenscher-grund-3d-heute"] : GEINITZ ? ["plauenscher-grund-3d-geinitz"] : ["plauenscher-grund-3d-geinitz", "plauenscher-grund-3d"]) {
+  try { for (const id of JSON.parse(localStorage.getItem(schluessel) || "{}").zerklopft || []) ZERKLOPFT.add(id); } catch (e) { /* ohne Stand */ }
+}
+// Eigener, fester Zufall je Bruch: so liegen die Blöcke in jedem Jahr an derselben Stelle
+function festerZufall(text) { let x = 2166136261; for (const z of text) x = Math.imul(x ^ z.charCodeAt(0), 16777619); x >>>= 0; return () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296; }
+
 const canvas = $("c");
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -357,11 +383,22 @@ for (const [id, r] of [["zuhause", 11], ["dresden", 11], ["zwinger", 20]]) {
 // Die Brüche: Gruben in den Hang, die Öffnung zur Aue, hinten und seitlich die Bruchwand.
 // Der Ratssteinbruch ist der größte, der Forsthausbruch groß; stillgelegte sind kleiner und verwachsen.
 const WAND = 8, ECKE = 5, STUFE = 12, STUFE_VOR = 1.6;
+// Vortrieb: Anfangs stand die Felswand fast vorn an der Aue (bis ans Gras), dann fraß sich der Bruch in den Hang.
+// [Abbaubeginn, Ende, Endtiefe in m]; die Tiefe wächst gleichmäßig von gut 25 m bis zur Endtiefe. Die Begerbrüche (D)
+// reichen am Ende bis an die Talkante – hohe Wände mit der Begerburg obendrauf.
+const ABBAU = {R: [1700, 1938, 92], F: [1790, 1930, 74], D1: [1830, 1930, 80], D2: [1830, 1925, 82], D3: [1830, 1930, 80], D4: [1830, 1930, 78], D5: [1830, 1930, 76], D6: [1830, 1932, 74],
+  G: [1840, 1932, 52], H: [1840, 1960, 54], L: [1840, 1960, 52], J1: [1840, 1930, 50], J2: [1840, 1932, 54], N: [1840, 1930, 46], C: [1850, 1932, 46], B: [1760, 1870, 34], K: [1760, 1860, 26], X: [1780, 1880, 34]};
+function abbauTiefe(id) {
+  const [von, bis, ende] = ABBAU[id] || [1840, 1930, 44], t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
+  return Math.min(ende, 25 + (ende - 25) * t);
+}
 const BRUCH_ORTE = BRUECHE.map(b => {
   const p = welt(b.lat, b.lng), f = amFluss(p.x, p.z), ux = (p.x - f.x) / (f.d || 1), uz = (p.z - f.z) / (f.d || 1);
-  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, tiefe = b.id === "R" ? 75 : b.id === "F" ? 60 : b.aktiv ? 44 : 32;
+  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, tiefe = abbauTiefe(b.id), endTiefe = (ABBAU[b.id] || [0, 0, 44])[2];
   const vorn = TAL.aue - 4, mx = f.x + ux * (vorn + tiefe / 2), mz = f.z + uz * (vorn + tiefe / 2);
-  return {b, x: mx, z: mz, ux, uz, breite, tiefe, sohle: 1.0, eingang: {x: f.x + ux * (vorn + 2), z: f.z + uz * (vorn + 2)}};
+
+  // Fester Bezugspunkt vorn in der Mitte (wandert nicht mit dem Vortrieb): daran hängen die Blöcke
+  return {b, x: mx, z: mz, ux, uz, breite, tiefe, endTiefe, grundBreite: breite, ox: f.x + ux * vorn, oz: f.z + uz * vorn, sohle: 1.0, eingang: {x: f.x + ux * (vorn + 2), z: f.z + uz * (vorn + 2)}};
 });
 // Der Bruch an der Königsmühle liegt nicht unten in der Aue, sondern am Forsthausbruch oben über dem Westausgang
 // des alten Albertbahn-Tunnels (57 m, 1894/95 beim Streckenausbau abgetragen). Seine Sohle liegt deshalb auf dem Tunnelfels.
@@ -371,6 +408,7 @@ const BRUCH_ORTE = BRUECHE.map(b => {
   const fuss = amFluss(k.eingang.x, k.eingang.z);
   k.x = fuss.x + k.ux * (vorn + k.tiefe / 2); k.z = fuss.z + k.uz * (vorn + k.tiefe / 2);
   k.eingang = {x: fuss.x + k.ux * (vorn + 2), z: fuss.z + k.uz * (vorn + 2)};
+  k.ox = fuss.x + k.ux * vorn; k.oz = fuss.z + k.uz * vorn; k.endTiefe = k.tiefe;
 }
 
 // Liegen gleich große Brüche Wand an Wand (die Dölzschener D1–D6), sind sie längst zusammengewachsen: die Gruben werden so
@@ -384,6 +422,32 @@ for (const q of BRUCH_ORTE) for (const o of BRUCH_ORTE) {
   const {a, s} = bruchLokal(q, o.x, o.z), luecke = Math.abs(s) - (q.breite + o.breite) / 2;
   if (Math.abs(a) < 25 && luecke < 24) q.breite = Math.max(q.breite, Math.abs(s) + 2 * WAND + 14);
 }
+// Heute hat der Ratssteinbruch auch die Südwand weit zurückgebaut: Wo die Kristallkeller waren, ist nur noch Luft
+if (HEUTE) {
+  const R = BRUCH_ORTE.find(q => q.b.id === "R"), sued = R.ux > 0 ? 1 : -1, X = 11;
+  R.x += -R.uz * sued * X; R.z += R.ux * sued * X; R.breite += 2 * X;
+}
+// Die Begerburg steht oben an der Talkante, genau über der Rückwand der Begerbrüche (Bauplatz eingeebnet)
+const BEGERBURG = (() => {
+  const d2 = BRUCH_ORTE.find(q => q.b.id === "D2"), ab = d2.endTiefe - WAND + 10, x = d2.ox + d2.ux * ab, z = d2.oz + d2.uz * ab;
+  BAUPLAETZE.push({x, z, r: 8, h: hoeheTalRoh(x, z)});
+  return {x, z, ux: d2.ux, uz: d2.uz};
+})();
+// Heute liegt an den alten Wänden meterhoch Hangschutt und Geröll, zur Bruchmitte flach auslaufend.
+// Wo heute gearbeitet oder geklettert wird, ist der Fuß weitgehend geräumt; der Pläner-Bruch ist verfüllt.
+const SCHUTT_ANTEIL = {D2: 0.05, D3: 0.05, H: 0.15, L: 0.2, D1: 0.25, J2: 0.3, X: 1.6};
+function schuttHoehe(q, x, z, innen) {
+  if (!HEUTE) return 0;
+  const anteil = SCHUTT_ANTEIL[q.b.id] ?? 1, wand = Math.max(0, hoeheTal(x, z) - q.sohle);
+  const kopf = Math.min(15, wand * 0.34) * anteil, flach = Math.max(0, innen - 1.5) * 0.6;
+  const s = kopf - flach;
+  if (s <= 0) return 0;
+
+  // Unruhiger Schuttkegel: Rinnen und Buckel
+  return s * (0.88 + 0.12 * Math.sin(x * 0.37 + z * 0.23) * Math.sin(x * 0.11 - z * 0.29));
+}
+// Boden im Bruch: Sohle, heute plus Hangschutt
+const bruchBoden = (q, x, z) => q.sohle + schuttHoehe(q, x, z, bruchInnen(q, x, z));
 const bruchBereich = (x, z) => imBruch(x, z);
 
 // Liegt (x, z) in einem Bruch? Liegen zwei Gruben dicht beieinander, gilt die, in der man tiefer drin steht
@@ -416,7 +480,8 @@ function hoeheGelaende(x, z) {
   const h = hoeheTal(x, z), q = imBruch(x, z);
   if (!q) return h;
 
-  return bruchInnen(q, x, z) < -4 ? h : Math.min(h, q.sohle + Math.sin(x * 0.4) * 0.15);
+  const innen = bruchInnen(q, x, z);
+  return innen < -4 ? h : Math.min(h, q.sohle + schuttHoehe(q, x, z, innen) + Math.sin(x * 0.4) * 0.15);
 }
 // Höhe zum Gehen und Bauen: wo die Felswand steht, ist kein Durchkommen
 function hoehe(x, z) {
@@ -426,7 +491,7 @@ function hoehe(x, z) {
   const innen = bruchInnen(q, x, z);
   if (innen < wandVor(q, h) + 1 && WANDRASTER.has(wandSchluessel(x, z))) return Math.max(h, q.sohle + 2.5);
   if (innen < -1.5) return h;
-  return Math.min(h, q.sohle + Math.sin(x * 0.4) * 0.15);
+  return Math.min(h, q.sohle + schuttHoehe(q, x, z, innen) + Math.sin(x * 0.4) * 0.15);
 }
 
 const GELAENDE = {x0: -720, x1: 720, z0: -470, z1: 470, schritt: 4};
@@ -439,7 +504,13 @@ const GELAENDE = {x0: -720, x1: 720, z0: -470, z1: 470, schritt: 4};
 
     // Farbe: Flussbett, Wiese in der Aue, Syenitfels wo es steil ist, Wald am Hang, Felder oben, grauer Schutt in den Brüchen
     const steil = Math.abs(hoeheGelaende(x + 2, z) - hoeheGelaende(x - 2, z)) + Math.abs(hoeheGelaende(x, z + 2) - hoeheGelaende(x, z - 2)), q = imBruch(x, z), d = amFluss(x, z).d;
+    const schutt = q ? schuttHoehe(q, x, z, bruchInnen(q, x, z)) : 0;
     if (d < TAL.bett) c.setRGB(0.32, 0.3, 0.26);
+    else if (schutt > 0.8 && h < q.sohle + schutt + 0.6) {
+      // Hangschutt: graubraunes Geröll, stellenweise bemoost und mit Gras überzogen
+      const f = 0.85 + zufall() * 0.25, gruen = Math.sin(x * 0.21 + z * 0.17) + Math.sin(x * 0.07 - z * 0.13) + (zufall() - 0.5) * 0.8 > 0.3;
+      if (gruen) c.setRGB(0.27 * f, 0.34 * f, 0.18 * f); else c.setRGB(0.4 * f, 0.37 * f, 0.34 * f);
+    }
     else if (q && h < q.sohle + 1.5) { const f = 0.92 + zufall() * 0.14, ak = q.b.aktiv && !HEUTE; c.setRGB((ak ? 0.58 : 0.36) * f, (ak ? 0.5 : 0.44) * f, (ak ? 0.45 : 0.3) * f); }
     else if (steil > 3.2 || (q && q.b.aktiv && !HEUTE)) {
       // Syenit: rötlich-grau, unruhig, mit waagrechten Bändern (Abbausohlen, Klüfte); in stillgelegten Brüchen und am Naturhang grauer
@@ -639,17 +710,36 @@ function felswand(q) {
     { const hx = p.x + p.nx * vor, hz = p.z + p.nz * vor, hr = r * 0.55; kasten(hx - hr, hx + hr, hz - hr, hz + hr); }
   }
 
-  // Lose Blöcke auf der Sohle, dichter an der Wand
-  const A = q.tiefe / 2 - WAND, S = q.breite / 2 - WAND, zahl = aktiv ? Math.round(q.breite * q.tiefe / 160) : 10;
-  for (let n = 0, versuche = 0; n < zahl && versuche < zahl * 20; versuche++) {
-    const a = -q.tiefe / 2 + 3 + zufall() * (A + q.tiefe / 2 - 3), s = (zufall() * 2 - 1) * S, x = q.x + a * q.ux - s * q.uz, z = q.z + a * q.uz + s * q.ux, innen = bruchInnen(q, x, z), vor = wandVor(q, hoeheTal(x, z));
-    if (innen < vor + 1 || (innen > vor + 10 && zufall() < 0.6)) continue;
+  // Lose Blöcke: je Bruch ein fester Satz über die ganze spätere Grube (gleicher Zufall in jedem Jahr). Es liegt nur, was schon
+  // freigesprengt ist, nicht im Hangschutt steckt und nicht zerklopft wurde – so liegen Zschaus übrige Blöcke heute noch da.
+  const S = q.breite / 2 - WAND, rz = festerZufall("bloecke-" + q.b.id), sBreit = q.grundBreite / 2 + 26, laenge = q.endTiefe - WAND;
+  const zahl = Math.round(laenge * sBreit * 2 / (q.b.aktiv ? 150 : 260));
+  for (let n = 0; n < zahl; n++) {
+    const ab = 3 + rz() * (laenge - 3), s = (rz() * 2 - 1) * sBreit, gr = 0.35 + rz() ** 2 * 2.1, t = 0.88 + rz() * 0.2;
+    const form = {sx: gr * (0.8 + rz() * 0.6), sy: gr * (0.55 + rz() * 0.4), sz: gr * (0.8 + rz() * 0.5), dreh: rz() * 6.3, art: Math.floor(rz() * 6)};
+    const x = q.ox + ab * q.ux - s * q.uz, z = q.oz + ab * q.uz + s * q.ux, id = q.b.id + ":" + n;
+    if (imBruch(x, z) !== q || ZERKLOPFT.has(id)) continue;
+    const innen = bruchInnen(q, x, z), vor = wandVor(q, hoeheTal(x, z)), schutt = schuttHoehe(q, x, z, innen);
+    if (innen < vor + 1 || schutt > gr * 0.7) continue;
+
     // Jeder Block ist einzeln zerklopfbar (siehe BLOECKE); ab knapp einem halben Meter kommt man nicht hindurch
-    const gr = 0.35 + zufall() ** 2 * 2.1, t = 0.88 + zufall() * 0.2;
-    const block = {q, x, z, y: q.sohle + gr * 0.3, gr, sx: gr * (0.8 + zufall() * 0.6), sy: gr * (0.55 + zufall() * 0.4), sz: gr * (0.8 + zufall() * 0.5), dreh: zufall() * 6.3, art: Math.floor(zufall() * 6), farbe: [(aktiv ? 0.66 : 0.5) * t, (aktiv ? 0.5 : 0.47) * t, (aktiv ? 0.45 : 0.4) * t]};
+    const block = {q, id, nr: n, x, z, y: q.sohle + schutt + gr * (schutt > 0 ? 0.15 : 0.3), gr, ...form, farbe: [(aktiv ? 0.66 : 0.5) * t, (aktiv ? 0.5 : 0.47) * t, (aktiv ? 0.45 : 0.4) * t]};
     block.schlaege = Math.max(1, Math.round(gr * 3)); block.kasten = gr > 0.4 ? kasten(x - gr * 0.75, x + gr * 0.75, z - gr * 0.75, z + gr * 0.75) : null;
     BLOECKE.push(block);
-    n++;
+  }
+
+  // Heute: Geröll auf dem Hangschutt (nur Zierde, nicht zerklopfbar)
+  if (HEUTE) for (let i = 0; i < pfad.length; i += 3) {
+    const p = pfad[i];
+    if (kopf[i] < fuss + 4) continue;
+    for (let j = 0; j < 2; j++) {
+      const t = 2 + zufall() * 12, x = p.x + p.nx * t, z = p.z + p.nz * t;
+      if (imBruch(x, z) !== q) continue;
+      const sch = schuttHoehe(q, x, z, bruchInnen(q, x, z));
+      if (sch < 0.6) continue;
+      const gr = 0.25 + zufall() ** 2 * 1.1, bg = brocken(gr, gr * 0.65, gr * (0.8 + zufall() * 0.4));
+      bg.translate(x, q.sohle + sch + gr * 0.15, z); sammle(faerbe(bg, 0.5, 0.47, 0.43), FELS);
+    }
   }
 
   // In Betrieb: gestapelte Werksteine (Quader) nahe der Ausfahrt
@@ -702,12 +792,17 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
       g.translate((a.x + b.x) / 2 + nx * abstand, y, (a.z + b.z) / 2 + nz * abstand); sammle(g, mat);
     }
   };
-  band(18, 6, 0.62, strasse);
-  band(-22, 4.2, 0.63, schotter);
-  for (const s of [-0.72, 0.72]) band(-22 + s, 0.12, 0.72, schiene);
-  for (let i = 0; i + 1 < FLUSS.length; i++) {
-    const a = FLUSS[i], b = FLUSS[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
-    for (let t = 0; t < l; t += 1.2) { const g = new THREE.BoxGeometry(2.4, 0.1, 0.25); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate(a.x + (b.x - a.x) * t / l + nx * -22, 0.66, a.z + (b.z - a.z) * t / l + nz * -22); sammle(g, schwelle); }
+  // Die Straße durch den Grund gibt es erst ab 1809, die Albertbahn ab 1855. Heute führt die Straße durch den Tunnel am
+  // Forsthaus (Seite der Bahn von damals), die Bahn liegt am anderen Ufer.
+  const seiteStrasse = HEUTE ? -22 : 18, seiteBahn = HEUTE ? 18 : -22;
+  if (BAUJAHR >= STRASSE_AB) band(seiteStrasse, HEUTE ? 7 : 6, 0.62, HEUTE ? new THREE.MeshLambertMaterial({color: 0x56565a}) : strasse);
+  if (BAUJAHR >= BAHN_AB) {
+    band(seiteBahn, 4.2, 0.63, schotter);
+    for (const s of [-0.72, 0.72]) band(seiteBahn + s, 0.12, 0.72, schiene);
+    for (let i = 0; i + 1 < FLUSS.length; i++) {
+      const a = FLUSS[i], b = FLUSS[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      for (let t = 0; t < l; t += 1.2) { const g = new THREE.BoxGeometry(2.4, 0.1, 0.25); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate(a.x + (b.x - a.x) * t / l + nx * seiteBahn, 0.66, a.z + (b.z - a.z) * t / l + nz * seiteBahn); sammle(g, schwelle); }
+    }
   }
 
   // Brücken über die Weißeritz: dort kommt man ans andere Ufer
@@ -741,26 +836,30 @@ const TUNNEL = (() => {
   const k = BRUCH_ORTE.find(q => q.b.id === "K"), f = amFluss(k.eingang.x, k.eingang.z);
   let tx = f.tx, tz = f.tz; if (tx < 0) { tx = -tx; tz = -tz; }
   let nx = -tz, nz = tx; if (nx * k.ux + nz * k.uz < 0) { nx = -nx; nz = -nz; }
-  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58};
+  // Art je Jahr: vor der Bahn ungebohrter Sporn, 1855–1894 Bahntunnel, ab 1895 Sporn vorn abgetragen (Bahn im Einschnitt),
+  // heute ein Straßentunnel durch den Sporn
+  const art = HEUTE ? "strasse" : BAUJAHR < BAHN_AB ? "keiner" : BAUJAHR < TUNNEL_WEG_AB ? "bahn" : "weg";
+  const r = art === "strasse" ? 4.3 : 2.9;
+  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58, art, r, halb: r - 0.5, offen: art === "bahn" || art === "strasse"};
 })();
 // Querschnitt des Sporns (Abstand vom Fluss → Höhe): steil an der Weißeritz, oben fast eben, hinten in den Hang
 // Am Fluss bleibt ein schmaler Uferpfad frei (bis 12 m vom Fluss), dort kommt man zu Fuß am Sporn vorbei
-const SPORN = [[12.5, -0.5], [14, 6], [15.8, 11.5], [30, 12.5], [45, 13], [TUNNEL.bis, 6]];
+const SPORN = TUNNEL.art === "weg" ? [[31.5, -0.5], [32.6, 8], [33.6, 12.4], [45, 13], [TUNNEL.bis, 6]] : [[12.5, -0.5], [14, 6], [15.8, 11.5], [30, 12.5], [45, 13], [TUNNEL.bis, 6]];
 function tunnelLage(x, z) { const dx = x - TUNNEL.x, dz = z - TUNNEL.z; return {l: dx * TUNNEL.tx + dz * TUNNEL.tz, d: dx * TUNNEL.nx + dz * TUNNEL.nz}; }
 function spornHoehe(d) { for (let i = 1; i < SPORN.length; i++) if (d <= SPORN[i][0]) { const [d0, h0] = SPORN[i - 1], [d1, h1] = SPORN[i]; return h0 + (h1 - h0) * (d - d0) / (d1 - d0); } return SPORN[SPORN.length - 1][1]; }
 // Steht (x, z) auf dem Sporn? Dann dessen Höhe (oder die Gleissohle im Tunnel), sonst null
 function spornBoden(x, z) {
   const {l, d} = tunnelLage(x, z);
-  if (l < TUNNEL.von || l > TUNNEL.von + TUNNEL.lang || d < 12.5 || d > TUNNEL.bis) return null;
-  if (Math.abs(d - TUNNEL.gleis) < 2.5) return 0.62;
+  if (l < TUNNEL.von || l > TUNNEL.von + TUNNEL.lang || d < SPORN[0][0] || d > TUNNEL.bis) return null;
+  if (TUNNEL.offen && Math.abs(d - TUNNEL.gleis) < TUNNEL.halb) return 0.62;
   return Math.max(spornHoehe(d), hoeheTal(x, z));
 }
-const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return l >= TUNNEL.von && l <= TUNNEL.von + TUNNEL.lang && Math.abs(d - TUNNEL.gleis) < 2.6; };
+const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return TUNNEL.offen && l >= TUNNEL.von && l <= TUNNEL.von + TUNNEL.lang && Math.abs(d - TUNNEL.gleis) < TUNNEL.halb + 0.1; };
 {
   const T = TUNNEL, form = new THREE.Shape(), loch = new THREE.Path();
   form.moveTo(SPORN[0][0], SPORN[0][1]); for (const [d, h] of SPORN.slice(1)) form.lineTo(d, h); form.lineTo(T.bis, -0.5); form.closePath();
   const bogen = (p, r, rand) => { p.moveTo(T.gleis - r, 0.4); p.lineTo(T.gleis - r, 4.4); p.absarc(T.gleis, 4.4, r, Math.PI, 0, true); p.lineTo(T.gleis + r, 0.4); p.closePath(); };
-  bogen(loch, 2.9); form.holes.push(loch);
+  if (T.offen) { bogen(loch, T.r); form.holes.push(loch); }
 
   // Querschnitt (d, Höhe) entlang des Gleises ausziehen und in die Welt drehen
   const lege = (geo, von) => {
@@ -813,7 +912,7 @@ const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return l >= TUNNEL
       }
       for (let i = 0; i < spalten - 1; i++) for (let k = 0; k < N; k++) {
         const a = i * (N + 1) + k, b = (i + 1) * (N + 1) + k, md = (p2[a * 3] - T.x) * T.nx + (p2[a * 3 + 2] - T.z) * T.nz, my = p2[a * 3 + 1];
-        if (Math.abs(md + 0.4 - T.gleis) < 4.8 && my < 8.4) continue;    // Platz fürs Sandsteinportal
+        if (T.offen && Math.abs(md + 0.4 - T.gleis) < T.r + 1.9 && my < T.r + 5.5) continue;    // Platz fürs Portal
         i2.push(a, b, b + 1, a, b + 1, a + 1);
       }
       const g2 = new THREE.BufferGeometry();
@@ -822,13 +921,15 @@ const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return l >= TUNNEL
     }
   }
 
-  // Röhre innen dunkel (berußt), Portale aus Sandstein mit Bogen
-  const roehre = new THREE.Shape(); bogen(roehre, 2.88); const innen = new THREE.Path(); bogen(innen, 2.7); roehre.holes.push(innen);
-  scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(roehre, {depth: T.lang, bevelEnabled: false, curveSegments: 10}), T.von), new THREE.MeshLambertMaterial({color: 0x2a2624, side: THREE.DoubleSide})));
-  const portal = new THREE.Shape(); portal.moveTo(T.gleis - 4.6, 0); portal.lineTo(T.gleis - 4.6, 8.6); portal.lineTo(T.gleis + 4.6, 8.6); portal.lineTo(T.gleis + 4.6, 0); portal.closePath();
-  const tor = new THREE.Path(); bogen(tor, 2.9); portal.holes.push(tor);
-  const sand = new THREE.MeshLambertMaterial({color: 0xc4ac86, side: THREE.DoubleSide});
-  for (const von of [T.von - 0.7, T.von + T.lang - 0.1]) scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(portal, {depth: 0.8, bevelEnabled: false, curveSegments: 10}), von), sand));
+  // Röhre innen dunkel (berußt), Portale aus Sandstein mit Bogen; heute Beton
+  if (T.offen) {
+    const roehre = new THREE.Shape(); bogen(roehre, T.r - 0.02); const innen = new THREE.Path(); bogen(innen, T.r - 0.2); roehre.holes.push(innen);
+    scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(roehre, {depth: T.lang, bevelEnabled: false, curveSegments: 10}), T.von), new THREE.MeshLambertMaterial({color: HEUTE ? 0x8a8984 : 0x2a2624, side: THREE.DoubleSide})));
+    const portal = new THREE.Shape(); const pb = T.r + 1.7, ph = T.r + 5.7; portal.moveTo(T.gleis - pb, 0); portal.lineTo(T.gleis - pb, ph); portal.lineTo(T.gleis + pb, ph); portal.lineTo(T.gleis + pb, 0); portal.closePath();
+    const tor = new THREE.Path(); bogen(tor, T.r); portal.holes.push(tor);
+    const sand = new THREE.MeshLambertMaterial({color: HEUTE ? 0xa8a6a0 : 0xc4ac86, side: THREE.DoubleSide});
+    for (const von of [T.von - 0.7, T.von + T.lang - 0.1]) scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(portal, {depth: 0.8, bevelEnabled: false, curveSegments: 10}), von), sand));
+  }
 }
 
 // Auf einer Brücke? Dann die Höhe des Wegs dort (Bogen steigt zur Mitte), sonst null
@@ -852,9 +953,9 @@ function fassade(grund) {
 const RAHMEN = new THREE.MeshLambertMaterial({color: 0xe8e0d0}), SOHLBANK = new THREE.MeshLambertMaterial({color: 0xb8ac94});
 const GLAS = new THREE.MeshPhongMaterial({color: 0x2a3038, shininess: 80, specular: 0x8899aa});
 const GLAS_HELL = new THREE.MeshPhongMaterial({color: 0x2a3038, shininess: 80, specular: 0x8899aa, emissive: 0xffc878, emissiveIntensity: 0}); FENSTER_MAT.push(GLAS_HELL);
-function fenster(matrix, b, h) {
+function fenster(matrix, b, h, innen = null, glasMat = null) {
   const r = new THREE.BoxGeometry(b + 0.16, h + 0.16, 0.08); r.translate(0, 0, 0.04); r.applyMatrix4(matrix); sammle(r, RAHMEN);
-  const g = new THREE.PlaneGeometry(b, h); g.translate(0, 0, 0.085); g.applyMatrix4(matrix); sammle(g, zufall() < 0.4 ? GLAS_HELL : GLAS);
+  const hellZufall = zufall() < 0.4, g = new THREE.PlaneGeometry(b, h); g.translate(0, 0, 0.085); g.applyMatrix4(matrix); sammle(g, glasMat || (innen ? innenMaterial(innen) : hellZufall ? GLAS_HELL : GLAS));
   const kreuz = new THREE.BoxGeometry(0.06, h, 0.03); kreuz.translate(0, 0, 0.1); kreuz.applyMatrix4(matrix); sammle(kreuz, RAHMEN);
   const quer = new THREE.BoxGeometry(b, 0.06, 0.03); quer.translate(0, h * 0.18, 0.1); quer.applyMatrix4(matrix); sammle(quer, RAHMEN);
   const s = new THREE.BoxGeometry(b + 0.3, 0.07, 0.2); s.translate(0, -h / 2 - 0.1, 0.1); s.applyMatrix4(matrix); sammle(s, SOHLBANK);
@@ -862,8 +963,92 @@ function fenster(matrix, b, h) {
 const PUTZ = [fassade("#d8ccb4"), fassade("#e2d6bc"), fassade("#cbb79a")], ZIEGEL = fassade("#8a4a34"), SANDSTEIN = fassade("#c8b088");
 const DACH = new THREE.MeshLambertMaterial({color: 0x5a3a30}), SCHIEFER = new THREE.MeshLambertMaterial({color: 0x3a3c42}), SYENIT = new THREE.MeshLambertMaterial({color: 0x7a5c54});
 
-// Haus mit Satteldach, ausgerichtet nach dreh; Fenster in Weltgröße (eine Kachel = 4 m)
-function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH) {
+// ----- Durchsichtige Fenster: hinter der Scheibe ein gemalter Raum mit Tiefe (Interior Mapping) -----
+// Wohnung, Droop, Museum und Felsenkeller: Der Strahl vom Auge durch die Scheibe trifft Boden, Decke, Seitenwände oder die
+// Rückwand eines gedachten Raums dahinter; die Rückwand ist ein Bild des Raums (Vitrine, Regal, Stammtisch …).
+const INNEN_MATS = [], INNEN_STILE = {};
+function maleInnen(stil, g, w, h) {
+  const rechteck = (f, x, y, b, hh) => { g.fillStyle = f; g.fillRect(x, y, b, hh); };
+  const stufen = (x, y, b, n) => { for (let i = 0; i < n; i++) { const sx = x + (i + 0.5) * b / n; g.fillStyle = "#6a5050"; g.beginPath(); g.ellipse(sx, y - 5, 11, 6, 0, 0, 7); g.fill(); g.fillStyle = ["#d8d0e8", "#b890e0", "#e8a070", "#f0ece0", "#c8a44a"][i % 5]; g.beginPath(); g.moveTo(sx - 5, y - 8); g.lineTo(sx, y - 20); g.lineTo(sx + 5, y - 8); g.fill(); } };
+  const person = (x, y, s, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, y - 52 * s, 11 * s, 0, 7); g.fill(); g.fillRect(x - 15 * s, y - 40 * s, 30 * s, 40 * s); };
+  if (stil === "zuhause") {
+    rechteck(HEUTE ? "#f2f0ea" : "#d8ccb0", 0, 0, w, h);
+    if (!HEUTE) { g.fillStyle = "rgba(140,70,60,.35)"; for (let x = 10; x < w; x += 28) for (let y = 10; y < h; y += 40) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } }
+    rechteck(HEUTE ? "#eeeeea" : "#6a4a30", 150, 40, 200, 200); rechteck(HEUTE ? "#2a2e36" : "#3a2a22", 160, 50, 180, 150);
+    for (let i = 0; i < 3; i++) { rechteck(HEUTE ? "#fff6e8" : "#8a9aa8", 160, 98 + i * 50, 180, 3); stufen(165, 98 + i * 50, 170, 5); }
+    rechteck(HEUTE ? "#9a9a9c" : "#6a4a30", 380, 150, 110, 8); rechteck(HEUTE ? "#9a9a9c" : "#4a3220", 385, 158, 6, 70); rechteck(HEUTE ? "#9a9a9c" : "#4a3220", 478, 158, 6, 70);
+    if (HEUTE) rechteck("#4a6a7a", 20, 175, 110, 55); else rechteck("#5a3a28", 30, 120, 70, 110);
+  }
+  if (stil === "laden") {
+    rechteck("#cfc0a0", 0, 0, w, h);
+    for (let i = 0; i < 3; i++) { rechteck("#5a3e26", 40, 70 + i * 50, 430, 6); stufen(50, 70 + i * 50, 410, 7); }
+    if (!HEUTE) person(256, 205, 1.1, "#2a2a30");
+    rechteck("#5a3e26", 60, 200, 390, 56); rechteck("#7a5a3a", 55, 196, 400, 6);
+  }
+  if (stil === "museum") {
+    rechteck("#e4dcc8", 0, 0, w, h); rechteck("#2a3a4a", 180, 30, 150, 36);
+    for (let i = 0; i < 4; i++) { const x = 20 + i * 124; rechteck("#5a4632", x, 170, 100, 80); rechteck("rgba(220,240,255,.35)", x, 120, 100, 50); stufen(x + 5, 170, 90, 2); }
+  }
+  if (stil === "felsenkeller") {
+    rechteck("#c8b48c", 0, 0, w, h); rechteck("#8a6a4a", 0, 0, w, 20);
+    for (let i = 0; i < 4; i++) person(130 + i * 80, 190, 1, ["#2a2a30", "#3a3428", "#2e3240", "#4a3a2a"][i]);
+    rechteck("#6a4a2c", 90, 180, 330, 12); for (let i = 0; i < 5; i++) rechteck("#e8d8a0", 115 + i * 65, 162, 12, 18);
+    g.fillStyle = "#6a4a2c"; g.beginPath(); g.ellipse(460, 210, 34, 40, 0, 0, 7); g.fill();
+    rechteck("#ffe0a0", 230, 20, 50, 10);
+  }
+}
+function innenMaterial(stil) {
+  if (INNEN_STILE[stil]) return INNEN_STILE[stil];
+  const bild = leinwand(512, 256, (g, w, h) => maleInnen(stil, g, w, h)); bild.colorSpace = THREE.NoColorSpace;
+  const farben = {zuhause: HEUTE ? [0xf2f0ea, 0xc8a878, 0xf8f8f4] : [0xd8ccb0, 0x8a6240, 0xe8e0cc], laden: [0xcfc0a0, 0x6a4e34, 0xe8e0cc], museum: [0xe4dcc8, 0x9a8a72, 0xf0ece0], felsenkeller: [0xc8b48c, 0x5a4430, 0xe0d4b8]}[stil];
+  const farbe = (hex) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {bild: {value: bild}, wand: {value: farbe(farben[0])}, boden: {value: farbe(farben[1])}, decke: {value: farbe(farben[2])}, hell: {value: 0.8}, warm: {value: 0}},
+    vertexShader: `varying vec2 vUv; varying vec3 vWelt; varying vec3 vNormale;
+      void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; vNormale = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform sampler2D bild; uniform vec3 wand, boden, decke; uniform float hell, warm; varying vec2 vUv; varying vec3 vWelt; varying vec3 vNormale;
+      void main() {
+        vec3 n = normalize(vNormale), oben = vec3(0.0, 1.0, 0.0), t = normalize(cross(oben, n));
+        vec3 V = normalize(vWelt - cameraPosition), d = vec3(dot(V, t), dot(V, oben), max(-dot(V, n), 0.001));
+        vec3 p = vec3(vUv.x, vUv.y * 1.45, 0.0), lo = vec3(-1.3, -1.2, 0.0), hi = vec3(2.3, 2.0, 3.6);
+        vec3 tt = vec3(d.x > 0.0 ? (hi.x - p.x) / d.x : (lo.x - p.x) / d.x, d.y > 0.0 ? (hi.y - p.y) / d.y : (lo.y - p.y) / d.y, hi.z / d.z);
+        float tm = min(tt.x, min(tt.y, tt.z)); vec3 h = p + d * tm; vec3 farbe;
+        if (tm == tt.z) farbe = texture2D(bild, (h.xy - lo.xy) / (hi.xy - lo.xy)).rgb * 0.95;
+        else if (tm == tt.y) farbe = d.y < 0.0 ? boden * (0.85 + 0.15 * step(0.5, fract(h.z * 1.5))) : decke * 0.78;
+        else farbe = wand * 0.62;
+        farbe *= hell * (1.0 - 0.3 * h.z / hi.z);
+        farbe = mix(farbe, farbe * vec3(1.15, 0.95, 0.7), warm);
+        float spiegel = pow(1.0 - abs(dot(V, n)), 3.0);
+        gl_FragColor = vec4(mix(farbe, vec3(0.72, 0.8, 0.88), 0.06 + 0.35 * spiegel), 1.0);
+      }`
+  });
+  INNEN_STILE[stil] = mat; INNEN_MATS.push(mat);
+  return mat;
+}
+
+// ----- Echte Durchblicke (wie in der Garnison): Wohnung, Droop, Museum und Felsenkeller -----
+// Die Räume liegen weit draußen (teil4e/teil4i). Durch die Erdgeschossfenster sieht man trotzdem den echten Raum: Eine zweite
+// Kamera steht, umgerechnet vom Haus in den Raum, an der passenden Stelle und malt das Bild in eine Textur, die das Fenster
+// zeigt (Bildschirmkoordinaten, daher stimmt die Perspektive). Von innen umgekehrt: die Welt draußen. Siehe teil4m_fenster.js.
+const PORTALE = {}, PORTAL_BILD = new THREE.WebGLRenderTarget(16, 16, {type: THREE.HalfFloatType});
+function portalMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {bild: {value: PORTAL_BILD.texture}, aufl: {value: new THREE.Vector2(1, 1)}, an: {value: 0}},
+    vertexShader: `varying vec3 vWelt; varying vec3 vNormale;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; vNormale = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform sampler2D bild; uniform vec2 aufl; uniform float an; varying vec3 vWelt; varying vec3 vNormale;
+      void main() {
+        vec3 farbe = an > 0.5 ? texture2D(bild, gl_FragCoord.xy / aufl).rgb : vec3(0.025, 0.03, 0.04);
+        float spiegel = pow(1.0 - abs(dot(normalize(vWelt - cameraPosition), normalize(vNormale))), 3.0);
+        gl_FragColor = vec4(mix(farbe, vec3(0.45, 0.55, 0.65), 0.04 + 0.3 * spiegel), 1.0);
+        #include <colorspace_fragment>
+      }`
+  });
+}
+
+// Haus mit Satteldach, ausgerichtet nach dreh; Fenster in Weltgröße (eine Kachel = 4 m). innen: Stil des Raums hinter den Fenstern.
+// portal: Name des echten Raums dahinter (Tür dann immer vorn, Erdgeschossfenster als Durchblick)
+function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH, innen = null, portal = null) {
   const h = Math.min(hoehe(x - b / 2, z), hoehe(x + b / 2, z), hoehe(x, z - t / 2), hoehe(x, z + t / 2)) - 0.5;
   const box = new THREE.BoxGeometry(b, wand + 0.5, t), uv = box.attributes.uv;
   for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k, br = f < 2 ? t : b; uv.setXY(i, uv.getX(i) * br / 8, uv.getY(i) * wand / 8); }
@@ -875,19 +1060,24 @@ function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH) {
   // Die Tür kommt an die Seite, vor der der Boden am tiefsten liegt (am Hang sonst oben im Giebel)
   const seiten = [[b, t / 2, 0], [b, t / 2, Math.PI], [t, b / 2, Math.PI / 2], [t, b / 2, -Math.PI / 2]];
   let tuerSeite = 0, tuerBoden = Infinity;
+  const P = portal ? (PORTALE[portal] = {x, z, y: h + 0.5, dreh, fenster: [], mat: portalMaterial()}) : null;
   seiten.forEach(([breite, abstand, winkel], seite) => {
-    const bx = x + Math.sin(dreh + winkel) * (abstand + 1.5), bz = z + Math.cos(dreh + winkel) * (abstand + 1.5), bh = hoehe(bx, bz) + (seite === 0 ? -0.3 : 0);
+    const bx = x + Math.sin(dreh + winkel) * (abstand + 1.5), bz = z + Math.cos(dreh + winkel) * (abstand + 1.5), bh = hoehe(bx, bz) + (seite === 0 ? (portal ? -1000 : -0.3) : 0);
     if (bh < tuerBoden) { tuerBoden = bh; tuerSeite = seite; }
   });
 
   // Fenster an allen vier Seiten, je Geschoss eine Reihe; neben der Tür unten bleibt Platz
+  if (portal) tuerBoden = hoehe(x + Math.sin(dreh) * (t / 2 + 1.5), z + Math.cos(dreh) * (t / 2 + 1.5));
   seiten.forEach(([breite, abstand, winkel], seite) => {
     const n = Math.max(1, Math.floor((breite - 1.2) / 2.6)), schritt = breite / n;
     for (let geschoss = 0; h + 0.5 + 1.0 + geschoss * 3 + 2.2 < h + wand + 0.3; geschoss++) for (let i = 0; i < n; i++) {
       const px = -breite / 2 + schritt * (i + 0.5);
       if (seite === tuerSeite && geschoss === 0 && Math.abs(px) < 1.3) continue;
       const m = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(dreh + winkel)).multiply(new THREE.Matrix4().makeTranslation(px, h + 0.5 + 1.9 + geschoss * 3, abstand));
-      fenster(m, 1.0, 1.45);
+
+      // Erdgeschoss mit echtem Durchblick: Lage im Haus merken (für das Gegenstück im Raum)
+      if (P && geschoss === 0) { P.fenster.push({px, abstand, winkel}); fenster(m, 1.0, 1.45, null, P.mat); }
+      else fenster(m, 1.0, 1.45, innen);
     }
   });
 
@@ -955,21 +1145,31 @@ const GEBAEUDE = [], BAUMFREI = [];
 
   // Felsenkeller: Brauerei im Grund, Ziegelbau mit Schornstein
   const fk = ORTE.find(o => o.id === "felsenkeller"), pf = welt(fk.lat, fk.lng), dfk = flussDreh(pf.x, pf.z);
-  const fkHaus = haus(pf.x, pf.z, 26, 14, 10, 4, dfk, ZIEGEL, SCHIEFER); haus(pf.x + 16, pf.z + 6, 12, 10, 7, 4, dfk, PUTZ[0]);
+  const fkHaus = haus(pf.x, pf.z, 11.5, 8.5, 10, 4, dfk, ZIEGEL, SCHIEFER, "felsenkeller", "felsenkeller"); haus(pf.x + 16, pf.z + 6, 12, 10, 7, 4, dfk, PUTZ[0]);
   { const s = new THREE.CylinderGeometry(1, 1.4, 28, 10); s.translate(pf.x - 10, hoehe(pf.x, pf.z) + 14, pf.z - 6); sammle(s, ZIEGEL); }
   GEBAEUDE.push({name: "Felsenkeller", x: pf.x, z: pf.z, tuer: fkHaus.tuer});
 
   // Dresden-Plauen: Zschaus Wohnung, die Mineralienhandlung Droop, ein paar Häuser drumherum; das Museum im Zwinger
-  for (const id of ["zuhause", "dresden"]) { const p = STADT_ORTE[id], hs = haus(p.x, p.z, 14, 11, 10, 5, 0.3, id === "zuhause" ? PUTZ[2] : PUTZ[0]); GEBAEUDE.push({name: id === "zuhause" ? "Zuhause" : "Carl Droop", x: p.x, z: p.z, tuer: hs.tuer}); }
+  for (const id of ["zuhause", "dresden"]) { const p = STADT_ORTE[id], hs = id === "zuhause" ? haus(p.x, p.z, 9.5, 7.5, 9, 4.5, 0.3, PUTZ[2], DACH, "zuhause", "zuhause") : haus(p.x, p.z, 8.5, 6.5, 9, 4, 0.3, PUTZ[0], DACH, "laden", "laden"); GEBAEUDE.push({name: id === "zuhause" ? "Zuhause" : "Carl Droop", x: p.x, z: p.z, tuer: hs.tuer}); }
   for (let i = 0; i < 22; i++) { const p = STADT_ORTE.zuhause, x = p.x - 60 + zufall() * 150, z = p.z - 50 + zufall() * 70; if (amFluss(x, z).d > TAL.hang + 6 && !GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 18)) haus(x, z, 10 + zufall() * 6, 9, 8 + zufall() * 4, 4, 0.3 + (zufall() - 0.5) * 0.3, PUTZ[i % 3]); }
-  { const p = STADT_ORTE.zwinger, zw = haus(p.x, p.z, 30, 14, 9, 6, 0, SANDSTEIN, SCHIEFER); const kuppel = new THREE.SphereGeometry(5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); kuppel.translate(p.x, hoehe(p.x, p.z) + 15, p.z); sammle(kuppel, SCHIEFER); GEBAEUDE.push({name: "Museum im Zwinger", x: p.x, z: p.z, tuer: zw.tuer}); }
+  { const p = STADT_ORTE.zwinger, zw = haus(p.x, p.z, 14.5, 9.5, 9, 5, 0, SANDSTEIN, SCHIEFER, "museum", "museum"); const kuppel = new THREE.SphereGeometry(5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); kuppel.translate(p.x, hoehe(p.x, p.z) + 15, p.z); sammle(kuppel, SCHIEFER); GEBAEUDE.push({name: "Museum im Zwinger", x: p.x, z: p.z, tuer: zw.tuer}); }
 
   // Begerburg: Otto Begers Burgvilla oben über seinen Brüchen, mit Turm
-  { const d1 = BRUCH_ORTE.find(q => q.b.id === "D1"), x = d1.x + d1.ux * 75, z = d1.z + d1.uz * 75, h = hoehe(x, z);
-    haus(x, z, 16, 12, 9, 5, 0, SANDSTEIN, SCHIEFER);
-    const turm = new THREE.CylinderGeometry(3, 3.2, 18, 12); turm.translate(x + 8, h + 9, z - 5); sammle(turm, SANDSTEIN);
-    const helm = new THREE.ConeGeometry(3.8, 6, 12); helm.translate(x + 8, h + 21, z - 5); sammle(helm, SCHIEFER);
-    GEBAEUDE.push({name: "Begerburg", x, z}); }
+  // Sie steht an der Talkante über der Rückwand der Begerbrüche; je weiter der Abbau voranschreitet, desto näher rückt die Wand heran
+  { const {x, z, ux, uz} = BEGERBURG, h = hoehe(x, z), dreh = Math.atan2(ux, uz);
+    haus(x, z, 16, 12, 9, 5, dreh, SANDSTEIN, SCHIEFER);
+
+    // Runder Bergfried an der Talseite mit Zinnenkranz, daneben ein Treppenturm mit Spitzhelm
+    const tx = x - ux * 7 - uz * 6, tz = z - uz * 7 + ux * 6, th = hoehe(tx, tz) - 1;
+    const turm = new THREE.CylinderGeometry(3.2, 3.5, 21, 14); turm.translate(tx, th + 10.5, tz); sammle(meterUv(turm), SANDSTEIN);
+    const kranz = new THREE.CylinderGeometry(3.7, 3.4, 1.0, 14); kranz.translate(tx, th + 21.2, tz); sammle(kranz, SANDSTEIN);
+    for (let i = 0; i < 10; i++) { const w = i / 10 * Math.PI * 2, zinne = new THREE.BoxGeometry(1.0, 1.1, 0.6); zinne.rotateY(w); zinne.translate(tx + Math.sin(w) * 3.4, th + 22.2, tz + Math.cos(w) * 3.4); sammle(zinne, SANDSTEIN); }
+    for (const hh of [8, 13, 17.5]) { const fe = new THREE.BoxGeometry(0.6, 1.2, 0.1); fe.translate(0, 0, 3.32); fe.rotateY(dreh + Math.PI); fe.translate(tx, th + hh, tz); sammle(fe, GLAS); }
+    const sx = x + uz * 8.5, sz = z - ux * 8.5, sh = hoehe(sx, sz) - 1;
+    const stiege = new THREE.CylinderGeometry(1.6, 1.7, 15, 10); stiege.translate(sx, sh + 7.5, sz); sammle(stiege, SANDSTEIN);
+    const helm = new THREE.ConeGeometry(2.1, 4.5, 10); helm.translate(sx, sh + 17.2, sz); sammle(helm, SCHIEFER);
+    kasten(tx - 3.4, tx + 3.4, tz - 3.4, tz + 3.4); kasten(sx - 1.7, sx + 1.7, sz - 1.7, sz + 1.7);
+    GEBAEUDE.push({name: "Begerburg", x, z}); BAUMFREI.push({x, z, r: 22}); }
 
   // Dörfer oben auf der Hochfläche: Dölzschen über den Begerbrüchen, Coschütz auf der anderen Seite
   for (const [lat, lng] of [[51.0205, 13.6885], [51.0175, 13.6960]]) { const p = welt(lat, lng); for (let i = 0; i < 9; i++) { const x = p.x + (zufall() - 0.5) * 80, z = p.z + (zufall() - 0.5) * 50; if (amFluss(x, z).d > TAL.hang + 8 && !imBruch(x, z)) haus(x, z, 9 + zufall() * 5, 8, 6 + zufall() * 2, 4, zufall() * 3, PUTZ[i % 3]); } }
@@ -1010,7 +1210,7 @@ const GEBAEUDE = [], BAUMFREI = [];
     const tuer = new THREE.BoxGeometry(1.0, 2.1, 0.1); tuer.translate(0, 1.05, seite / 2 + 0.03); tuer.rotateY(dreh + Math.PI); tuer.translate(tx, tb, tz); sammle(tuer, TUER);
     for (const hh of [4, 7.5]) { const fe = new THREE.BoxGeometry(0.5, 0.9, 0.1); fe.translate(0, hh, seite / 2 + 0.03); fe.rotateY(dreh); fe.translate(tx, tb, tz); sammle(fe, GLAS); }
     kasten(tx - 2.6, tx + 2.6, tz - 2.6, tz + 2.6);
-    GEBAEUDE.push({name: o.name, x: tx, z: tz});
+    GEBAEUDE.push({name: o.name, x: tx, z: tz, kante: {x, z, ux, uz}});
     BAUMFREI.push({x, z, r: 34});
   }
   verschmelze();
@@ -1042,19 +1242,19 @@ const GEBAEUDE = [], BAUMFREI = [];
 // ===================== Zeit und Kalender =====================
 // Wie im 2D-Spiel laufen 2 Spielminuten je Sekunde. Zschaus erste Saison beginnt Montag, den 4. Mai 1891, früh am Morgen.
 const MINUTEN_JE_SEKUNDE = 2;
-const ZEIT = {start: new Date(HEUTE ? 2026 : 1891, 4, 4, 6, 30), minuten: 0};
+const ZEIT = {start: new Date(HEUTE ? 2026 : GEINITZ ? 1871 : 1891, 4, 4, 6, 30), minuten: 0};
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Sonnabend"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 // Sammelsaison wie im 2D-Spiel: jedes Jahr sieben Spieltage ab Anfang Mai, dann ruhen die Brüche bis zum nächsten Mai.
 // Zschau sammelt bis 1908, ab 1909 führt Johannes Bindrich die Sammlung weiter, bis zur Saison 1921.
-const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = HEUTE ? 9999 : 1921;
+const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = HEUTE ? 9999 : GEINITZ ? 1875 : 1921;
 const jahrVonTag = (n) => Math.min(HIST_ENDE, ZEIT.start.getFullYear() + Math.floor(n / SAISON_TAGE));
 function datumVonTag(n) { return new Date(jahrVonTag(n), 4, 4 + (jahrVonTag(n) === HIST_ENDE ? n - (HIST_ENDE - ZEIT.start.getFullYear()) * SAISON_TAGE : n % SAISON_TAGE)); }
 function jetzt() { const n = tagNummer(), d = datumVonTag(n); d.setMinutes(Math.round(ZEIT.minuten + 6.5 * 60 - n * 1440)); return d; }
 const istBindrich = () => !HEUTE && jetzt().getFullYear() >= BINDRICH_AB;
 const anrede = () => HEUTE ? "Frau Ramm" : istBindrich() ? "Herr Bindrich" : "Herr Professor";
 // Wer gerade sammelt (für Meldungen), und wie das Pausenbrot heißt
-const SPIELER = () => HEUTE ? "Juliane" : istBindrich() ? "Bindrich" : "Zschau";
+const SPIELER = () => HEUTE ? "Juliane" : GEINITZ ? "Geinitz" : istBindrich() ? "Bindrich" : "Zschau";
 const BROT = "Bemme", BROTE = "Bemmen";   // auch heute: in Dresden ist das Pausenbrot die Bemme
 const uhrStunden = () => { const d = jetzt(); return d.getHours() + d.getMinutes() / 60; };
 const tagNummer = () => Math.floor((ZEIT.minuten + 6.5 * 60) / 1440);
@@ -1102,6 +1302,7 @@ function setzeLicht() {
   sonne.target.position.copy(camera.position);
   sonne.color.setRGB(1, 0.85 + 0.15 * tag, 0.7 + 0.3 * tag);
   for (const m of FENSTER_MAT) m.emissiveIntensity = nachtFaktor > 0.6 ? 0.9 : nachtFaktor * 0.5;
+  for (const m of INNEN_MATS) { m.uniforms.hell.value = 0.8 + nachtFaktor * 0.15; m.uniforms.warm.value = nachtFaktor * 0.6; }
 
   // Im Kristallkeller ist es dunkel, nur am Spalt fällt etwas Tageslicht herein
   if (DRINNEN.raum === "keller") {
@@ -1184,7 +1385,7 @@ function ortJetzt() {
   const q = bruchBereich(zschau.x, zschau.z);
   if (q && HEUTE) return {name: "Ehemals " + bruchName(q) + ` (${q.b.id})`, zusatz: textHeute(q)};
   if (q) return {name: bruchName(q) + ` (${q.b.id})`, zusatz: (q.b.aktiv ? "in Betrieb – Schicht Montag bis Sonnabend 7–16 Uhr" : "stillgelegt") + (bruchAlterName(q) ? " · " + bruchAlterName(q) : "")};
-  if (imTunnel(zschau.x, zschau.z)) return {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
+  if (imTunnel(zschau.x, zschau.z)) return HEUTE ? {name: "Straßentunnel am Forsthaus", zusatz: "durch den Felssporn, wo früher die Albertbahn fuhr"} : {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
   const nah = BRUCH_ORTE.find(o => Math.hypot(o.eingang.x - zschau.x, o.eingang.z - zschau.z) < 22);
   if (nah) return {name: "Vor " + nah.b.name, zusatz: nah.b.lage};
   const g = GEBAEUDE.find(o => Math.hypot(o.x - zschau.x, o.z - zschau.z) < 32);
@@ -1225,8 +1426,19 @@ function geheHin(ziel) {
 const PANELE = ["start", "pause", "kartenPanel"];
 function oeffne(id) { pausiert = true; for (const p of PANELE) $(p).hidden = p !== id; if (document.pointerLockElement) document.exitPointerLock(); }
 function schliesse() { for (const p of PANELE) $(p).hidden = true; pausiert = false; if (!TEST) canvas.requestPointerLock(); }
-$("los").onclick = () => { schliesse(); meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6); };
-$("losBindrich").onclick = () => { ZEIT.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911; schliesse(); meldung("Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …", 8); };
+$("los").onclick = () => {
+  schliesse();
+
+  // Nach dem Neuladen zum Saisonwechsel steht die Meldung noch aus
+  if (STAND.naechsteMeldung) { meldung(STAND.naechsteMeldung, 9); delete STAND.naechsteMeldung; speichere(); return; }
+  meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6);
+};
+$("losBindrich").onclick = () => {
+  // Die Welt sieht 1911 anders aus (Brüche weiter im Hang, kein Bahntunnel mehr): Stand setzen und neu laden
+  ZEIT.minuten = STAND.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911;
+  STAND.naechsteMeldung = "Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …";
+  speichere(); location.reload();
+};
 $("weiter").onclick = schliesse; $("karteZu").onclick = schliesse;
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && !pausiert && !TEST) oeffne("pause"); });
 canvas.addEventListener("click", () => { if (!pausiert && document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
@@ -1241,7 +1453,7 @@ function schritt(dt) {
   bruchSchritt(dt);
   konkurrenzSchritt(dt);
   steinschlagSchritt(dt);
-  dresdenSchritt(dt); heuteSchritt(dt);
+  dresdenSchritt(dt); heuteSchritt(dt); zettelSchritt(); geinitzSchritt();
   for (const r of MUEHLRAEDER) r.rotation.z -= dt * 0.8;
   bewegeRegen(dt);
 }
@@ -1257,7 +1469,7 @@ function schleife(t) {
   if (!pausiert) schritt(dt);
   else { camera.position.set(zschau.x, zschau.y + 1.65, zschau.z); camera.rotation.set(zschau.nick, zschau.gier, 0, "YXZ"); }
   zeigeHud(dt);
-  renderer.render(scene, camera);
+  portalSchritt(); renderer.render(scene, camera);
   requestAnimationFrame(schleife);
 }
 
@@ -1601,15 +1813,19 @@ function sterne(q) { return "★".repeat(q) + "☆".repeat(5 - q); }
 function zufallsQualitaet(r, bonus) { const w = r() + (bonus || 0); return w > 0.96 ? 5 : w > 0.82 ? 4 : w > 0.55 ? 3 : w > 0.25 ? 2 : 1; }
 
 /// Alle Minerale eines Bruchs (zu Zschaus Zeit ohne die Kristallkeller)
+/// Was die Spielfigur in Blöcken findet: Geinitz nur Versteinerungen, sonst Minerale (Versteinerungen kommen in R und F extra dazu)
+function sammelMinerale(b) { return alleMinerale(b).filter(m => GEINITZ ? MINERALE[m].fossil : !MINERALE[m].fossil); }
 function alleMinerale(b) { return [...new Set(b.kluft.concat(b.peg, b.erz, b.syenit, b.fossil || []))].filter(m => MINERALE[m]); }
 /// Bruchname im Dativ mit Präposition: „aus dem Oberen Forsthausbruch“, „aus Körners Bruch“, „im letzten Bruch vor Potschappel“
 function imBruchText(id, praep = "aus") {
+  if (id === "HS") return praep === "in" ? "am Hohen Stein" : praep === "aus" ? "vom Hohen Stein" : praep + " dem Hohen Stein";
   let name = bruchNameKurz(id);
   if (/^\S+s Bruch$/.test(name)) return praep === "in" ? "in " + name : praep + " " + name;
   name = name.replace(/^Oberer /, "Oberen ").replace(/^Unterer /, "Unteren ").replace(/^Letzter /, "letzten ").replace(/^Lorenzsche /, "Lorenzschen ");
   return (praep === "in" ? "im" : praep === "von" ? "vom" : praep + " dem") + " " + name;
 }
-function bruchNameKurz(id) { const q = BRUCH_ORTE.find(o => o.b.id === id); return q ? bruchName(q) : "unbekanntem Fundort"; }
+function bruchNameKurz(id) { if (id === "HS") return "Hoher Stein"; return bruchNameKurzBruch(id); }
+function bruchNameKurzBruch(id) { const q = BRUCH_ORTE.find(o => o.b.id === id); return q ? bruchName(q) : "unbekanntem Fundort"; }
 
 /// Varianten der Minerale im Grund (nach den Beschreibungen auf plauenschergrund.de): Tracht und Farbe
 const VARIANTEN = {
@@ -1875,7 +2091,7 @@ function maleFund(s, lupe) {
 // oder in die Sammelkiste (Dubletten), bei Droop verkaufen. Der Stand bleibt im Browser gespeichert.
 
 // ----- Spielstand -----
-const SPEICHER = HEUTE ? "plauenscher-grund-3d-heute" : "plauenscher-grund-3d";
+const SPEICHER = HEUTE ? "plauenscher-grund-3d-heute" : GEINITZ ? "plauenscher-grund-3d-geinitz" : "plauenscher-grund-3d";
 const STAND = (() => {
   const leer = {rucksack: [], vitrine: {}, kiste: [], geld: 12, naechsteId: 1, abgelegt: [], dach: {}, dachGeprueft: {}, minuten: 0};
   try { return Object.assign(leer, JSON.parse(localStorage.getItem(SPEICHER) || "{}")); } catch (e) { return leer; }
@@ -1883,7 +2099,45 @@ const STAND = (() => {
 // Die Spielzeit läuft über Sitzungen weiter (alle 10 Sekunden gemerkt)
 if (STAND.minuten) ZEIT.minuten = STAND.minuten;
 setInterval(() => { STAND.minuten = ZEIT.minuten; speichere(); }, 10000);
-function speichere() { if (window.__keinSpeichern) return; try { localStorage.setItem(SPEICHER, JSON.stringify(STAND)); } catch (e) { /* privat-Modus: ohne Speichern */ } }
+/// Zerklopfte Blöcke (von ihrem ursprünglichen Platz) bleiben in allen späteren Jahren weg, auch in der Gegenwart
+function merkeZerklopft(b) { if (b.versetzt || !b.id) return; STAND.zerklopft = STAND.zerklopft || []; if (!STAND.zerklopft.includes(b.id)) STAND.zerklopft.push(b.id); }
+function speichere() {
+  if (window.__keinSpeichern) return;
+  try {
+    localStorage.setItem(SPEICHER, JSON.stringify(STAND));
+
+    // Zu Zschaus Zeit zugleich das Archiv für die Gegenwart (Museum, Händler) fortschreiben
+    if (GEINITZ) localStorage.setItem(ARCHIV.geinitzEigen, JSON.stringify(Object.values(STAND.vitrine).map(s => archivStufe(s, {finder: "H. B. Geinitz"}))));
+    else if (!HEUTE) sichereArchiv();
+  } catch (e) { /* privat-Modus: ohne Speichern */ }
+}
+// ----- Archiv für die Gegenwart (wie im 2D-Spiel) -----
+// Zschaus Vitrine kommt später ins Museum; was Zschau und Bindrich an Droop verkauft haben, taucht heute mit Fundort, Datum
+// und Finder wieder im Handel auf; Gekauftes (von den Brucharbeitern) und Droops unverkaufter Lagerbestand ohne Finder.
+const ARCHIV = {geinitzEigen: "plauenscher-grund-3d-geinitz-eigen", geinitz: "plauenscher-grund-3d-geinitz-sammlung", sammlung: "plauenscher-grund-3d-zschau-sammlung", droop: "plauenscher-grund-3d-droop-archiv", jahr: "plauenscher-grund-3d-zschau-jahr"};
+const archivStufe = (s, mehr) => Object.assign({m: s.m, q: s.q, bruch: s.bruch, art: s.art, variante: s.variante, begleiter: s.begleiter, baryt: !!s.baryt, falsch: !!s.falsch, datum: s.datum || "", herkunft: s.herkunft || ""}, mehr);
+function sichereArchiv() {
+  localStorage.setItem(ARCHIV.sammlung, JSON.stringify(Object.values(STAND.vitrine).map(s => archivStufe(s, {finder: sammlerVon(s)}))));
+  localStorage.setItem(ARCHIV.droop, JSON.stringify((STAND.droopVerkaeufe || []).concat(STAND.droopLager || [])));
+  localStorage.setItem(ARCHIV.jahr, String(jetzt().getFullYear()));
+  localStorage.setItem(ARCHIV.geinitz, JSON.stringify(STAND.geinitz || []));
+}
+function leseArchiv(schluessel, ersatz) { try { return JSON.parse(localStorage.getItem(schluessel) || "null") ?? ersatz; } catch (e) { return ersatz; } }
+/// Wer hat das Stück gesammelt? Eigene Funde: Zschau bis 1908, danach Bindrich; heute Juliane
+function sammlerVon(s) {
+  if (s.finder !== undefined) return s.finder;
+  if (s.herkunft !== "selbst") return "";
+  if (HEUTE) return "J. Ramm";
+  if (GEINITZ) return "H. B. Geinitz";
+  const j = +(/(d{4})s*$/.exec(s.datum || "") || [0, jetzt().getFullYear()])[1];
+  return j >= BINDRICH_AB ? "J. Bindrich" : "E. F. Zschau";
+}
+/// Verkauf an Droop merken: eigene Funde mit Finder, gekaufte ohne
+function merkeDroopVerkauf(s) {
+  if (HEUTE) return;
+  STAND.droopVerkaeufe = STAND.droopVerkaeufe || [];
+  STAND.droopVerkaeufe.push(archivStufe(s, {id: "droop-" + STAND.naechsteId++, finder: sammlerVon(s), verkauft: datumKurz()}));
+}
 
 // ----- Was steckt in den Blöcken? Beim Bau ausgewürfelt, damit das Glitzern stimmt -----
 const GLITZER = [];
@@ -1897,11 +2151,14 @@ let GLITZER_MAT = null;
   const glitzerMat = GLITZER_MAT = new THREE.SpriteMaterial({map: stern, transparent: true, depthWrite: false});
   BLOECKE.forEach((b, i) => {
     b.voll = b.schlaege;
-    const r = zufallAus(saatAus(b.q.b.id) + i * 7919), minerale = alleMinerale(b.q.b).filter(m => !MINERALE[m].fossil), kluft = (b.q.b.kluft || []).filter(m => MINERALE[m]);
+    const r = zufallAus(saatAus(b.q.b.id) + b.nr * 7919), minerale = sammelMinerale(b.q.b), kluft = GEINITZ ? [] : (b.q.b.kluft || []).filter(m => MINERALE[m]);
     if (!minerale.length || r() > (b.gr > 0.7 ? 0.38 : 0.16)) return;
 
     // Meist ein Kluftmineral, sonst irgendeins aus dem Bruch; Qualität wie im 2D-Spiel
-    const liste = kluft.length && r() < 0.75 ? kluft : minerale;
+    // In R und F liegen auch Plänerbrocken mit Versteinerungen (oben auf dem Syenit)
+    const fossil = (b.q.b.fossil || []).filter(m => MINERALE[m]);
+    if (GEINITZ && !fossil.length) return;
+    const liste = GEINITZ ? minerale : fossil.length && r() < 0.4 ? fossil : kluft.length && r() < 0.75 ? kluft : minerale;
     b.fund = {m: liste[Math.floor(r() * liste.length)], q: zufallsQualitaet(r, b.gr > 1.2 ? 0.08 : 0)};
 
     // Jeder zweite Fund liegt offen: dann glitzert es oben am Block
@@ -1974,7 +2231,8 @@ function schlage(sanft) {
   klack(b.schlaege <= 0, sanft);
   if (b.schlaege > 0) { meldung(sanft ? "Der Meißel setzt eine feine Kerbe …" : b.gr > 1.2 ? "Der Block gibt nicht nach – noch ein paar Schläge." : "Ein Riss läuft durch den Stein …", 2); return; }
 
-  // Block zerfällt: Instanz verschwinden lassen, Kollision lösen, Splitter fliegen
+  // Block zerfällt: Instanz verschwinden lassen, Kollision lösen, Splitter fliegen; gemerkt, damit er auch später fehlt
+  merkeZerklopft(b);
   b.weg = true; if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); b.glitzer = null; }
   const m = new THREE.Matrix4(); m.makeScale(0, 0, 0); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
   const zahl = Math.min(8, 3 + Math.round(b.gr * 3));
@@ -1992,7 +2250,7 @@ function schlage(sanft) {
   // Fund herauslösen: mit dem Fäustel bricht oft eine Spitze ab, mit dem Meißel nicht
   const beschaedigt = !sanft && b.fund.q > 1 && Math.random() < 0.45;
   // Die Stufe fällt aus dem Block und liegt am Boden – aufheben mit der Hand
-  const stufe = Object.assign({id: STAND.naechsteId++, m: b.fund.m, q: b.fund.q - (beschaedigt ? 1 : 0), bruch: b.q.b.id, art: "kluft", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(b.fund.m, b.q.b));
+  const stufe = Object.assign({id: STAND.naechsteId++, m: b.fund.m, q: b.fund.q - (beschaedigt ? 1 : 0), bruch: b.q.b.id, art: MINERALE[b.fund.m].fossil ? "fossil" : "kluft", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(b.fund.m, b.q.b));
   const hinweis = beschaedigt ? "Mit dem Fäustel herausgeschlagen – dabei ist eine Kristallspitze abgebrochen. Mit dem Meißel (Rechtsklick) wäre das nicht passiert." : sanft ? "Mit dem Meißel sauber herausgelöst." : "Mit dem Fäustel herausgeschlagen – zum Glück ist alles heil geblieben.";
   STAND.abgelegt.push({s: stufe, x: b.x, z: b.z, y: b.q.sohle + 0.02, bruch: b.q.b.id, aktiv: b.q.b.aktiv, tag: tagNummer(), geprueft: tagNummer(), hinweis});
   speichere(); aktualisiereAbgelegt3D();
@@ -2002,7 +2260,7 @@ const datumKurz = () => { const d = jetzt(); return `${d.getDate()}.${d.getMonth
 
 // ----- Orte: zu Hause, bei Droop, am Wasser -----
 const gebaeudeNah = (name, r) => GEBAEUDE.some(g => g.name === name && Math.hypot(g.x - zschau.x, g.z - zschau.z) < r);
-const zuHause = () => DRINNEN.raum === "zuhause" || (!DRINNEN.an && gebaeudeNah("Zuhause", 32));
+const zuHause = () => DRINNEN.raum === "zuhause" || (GEINITZ && DRINNEN.raum === "museum") || (!DRINNEN.an && gebaeudeNah("Zuhause", 32));
 const beiDroop = () => DRINNEN.raum === "laden" || (!DRINNEN.an && gebaeudeNah("Carl Droop", 30));
 function droopOffen() { const d = jetzt(), h = d.getHours() + d.getMinutes() / 60; return d.getDay() !== 0 && h >= 8 && h < 18; }
 const amWasser = () => zuHause() || amFluss(zschau.x, zschau.z).d < TAL.bett + 4.5;
@@ -2082,6 +2340,7 @@ function wasche(s) {
 }
 /// In die Vitrine: je Fach das bessere Stück; das schwächere kommt zurück in den Rucksack
 function inVitrine(s) {
+  if (!HEUTE && !GEINITZ && MINERALE[s.m].fossil) { meldung(`Versteinerungen sammelt ${SPIELER()} nicht – die kauft Professor Geinitz (Museum, Isis-Abend). Bis dahin kann das Stück in die Sammelkiste.`, 6); return; }
   const schluessel = fachSchluessel(s), alt = STAND.vitrine[schluessel];
   if (alt && alt.q >= s.q) { meldung(`In der Vitrine liegt schon ${stufenTitel(alt)} aus ${s.bruch} mit ${alt.q} Sternen – dieses ist nicht besser. Leg es in die Sammelkiste.`, 5); return; }
   STAND.rucksack = STAND.rucksack.filter(x => x !== s);
@@ -2098,7 +2357,7 @@ function ausVitrine(s) {
 function inKiste(s) { STAND.rucksack = STAND.rucksack.filter(x => x !== s); STAND.kiste.push(s); nachAenderung(`${stufenTitel(s)} liegt jetzt in der Sammelkiste – zum Tauschen und Verkaufen.`); }
 function ausKiste(s) { if (!passtInRucksack(s)) return; STAND.kiste = STAND.kiste.filter(x => x !== s); STAND.rucksack.push(s); nachAenderung(""); }
 function verkaufe(s, liste) {
-  const preis = ankaufPreis(s); STAND.geld += preis;
+  const preis = ankaufPreis(s); STAND.geld += preis; merkeDroopVerkauf(s);
   if (liste === STAND.rucksack) STAND.rucksack = STAND.rucksack.filter(x => x !== s); else STAND.kiste = STAND.kiste.filter(x => x !== s);
   nachAenderung(`Droop nimmt ${stufenTitel(s)} für ${preis} ${WAEHRUNG_KURZ}${s.schmutzig ? " – „Gewaschen hätte ich mehr gegeben.“" : "."}`);
 }
@@ -2342,10 +2601,11 @@ function zielInteraktion() {
 const ZIMMER = {x: 0, z: 1600, y: 0, b: 9, t: 7, h: 3.4};
 const VITRINE_FACH = [];
 {
-  const Z = ZIMMER, holz = new THREE.MeshLambertMaterial({color: 0x6a4a30}), dunkel = new THREE.MeshLambertMaterial({color: 0x4a3220});
-  const dielen = leinwand(256, 256, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = `rgb(${140 + (i % 3) * 8},${98 + (i % 2) * 6},${62})`; g.fillRect(0, i * 32, w, 32); g.fillStyle = "rgba(60,40,20,.5)"; g.fillRect(0, i * 32, w, 2); g.fillRect((i * 97) % w, i * 32, 2, 32); } });
+  // Heute wohnt Juliane modern: weiß lackierte Möbel, helles Eichenparkett, weiße Raufaser
+  const Z = ZIMMER, holz = new THREE.MeshLambertMaterial({color: HEUTE ? 0xeeeeea : 0x6a4a30}), dunkel = new THREE.MeshLambertMaterial({color: HEUTE ? 0x9a9a9c : 0x4a3220});
+  const dielen = leinwand(256, 256, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = HEUTE ? `rgb(${200 + (i % 3) * 6},${168 + (i % 2) * 6},${122})` : `rgb(${140 + (i % 3) * 8},${98 + (i % 2) * 6},${62})`; g.fillRect(0, i * 32, w, 32); g.fillStyle = "rgba(60,40,20,.5)"; g.fillRect(0, i * 32, w, 2); g.fillRect((i * 97) % w, i * 32, 2, 32); } });
   dielen.repeat.set(3, 3);
-  const tapete = leinwand(256, 256, (g, w, h) => { g.fillStyle = "#d8ccb0"; g.fillRect(0, 0, w, h); g.strokeStyle = "rgba(120,90,60,.35)"; g.lineWidth = 3; for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } g.fillStyle = "rgba(140,70,60,.35)"; for (let x = 16; x < w; x += 32) for (let y = 16; y < h; y += 48) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); } });
+  const tapete = HEUTE ? leinwand(256, 256, (g, w, h) => { g.fillStyle = "#f2f0ea"; g.fillRect(0, 0, w, h); for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } }) : leinwand(256, 256, (g, w, h) => { g.fillStyle = "#d8ccb0"; g.fillRect(0, 0, w, h); g.strokeStyle = "rgba(120,90,60,.35)"; g.lineWidth = 3; for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } g.fillStyle = "rgba(140,70,60,.35)"; for (let x = 16; x < w; x += 32) for (let y = 16; y < h; y += 48) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); } });
   tapete.repeat.set(3, 1);
   const zimmer = new THREE.Group(); zimmer.position.set(Z.x, Z.y, Z.z); scene.add(zimmer);
   const flaeche = (b, h, mat, x, y, z, rx, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(b, h), mat); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0); zimmer.add(m); return m; };
@@ -2361,7 +2621,7 @@ const VITRINE_FACH = [];
   const fenster = flaeche(1.4, 1.6, new THREE.MeshBasicMaterial({color: 0xcfe0f0}), -Z.b / 2 + 0.02, 1.8, -0.5, 0, Math.PI / 2);
   for (const [b, h, y, zz] of [[0.08, 1.7, 1.8, -0.5], [1.5, 0.08, 1.8, -0.5]]) { const k = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, b === 0.08 ? 0.08 : b), dunkel); k.position.set(-Z.b / 2 + 0.05, y, zz); zimmer.add(k); }
   const tuer = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.3, 0.08), dunkel); tuer.position.set(2.6, 1.15, Z.t / 2 - 0.05); zimmer.add(tuer);
-  const licht = new THREE.PointLight(0xffd8a0, 2.2, 14, 1.4); licht.position.set(0, Z.h - 0.4, 0); zimmer.add(licht);
+  const licht = new THREE.PointLight(HEUTE ? 0xfff2e0 : 0xffd8a0, 2.2, 14, 1.4); licht.position.set(0, Z.h - 0.4, 0); zimmer.add(licht);
   ZIMMER.fenster = fenster; ZIMMER.licht = licht;
 
   // Vitrine an der Rückwand: Holzrahmen, vier Glasböden, Glasfront
@@ -2369,16 +2629,23 @@ const VITRINE_FACH = [];
   const rahmen = (b, h, t, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), holz); m.position.set(x, y, z); zimmer.add(m); };
   rahmen(vb + 0.1, 0.4, vt + 0.05, vx, 0.2, vz); rahmen(vb + 0.1, 0.12, vt + 0.05, vx, vh + 0.06, vz);
   rahmen(0.08, vh, vt, vx - vb / 2, vh / 2, vz); rahmen(0.08, vh, vt, vx + vb / 2, vh / 2, vz);
-  const rueck = new THREE.Mesh(new THREE.PlaneGeometry(vb, vh - 0.4), new THREE.MeshLambertMaterial({color: 0x3a2a22})); rueck.position.set(vx, 0.4 + (vh - 0.4) / 2, -Z.t / 2 + 0.06); zimmer.add(rueck);
+  const rueck = new THREE.Mesh(new THREE.PlaneGeometry(vb, vh - 0.4), new THREE.MeshLambertMaterial({color: HEUTE ? 0x2a2e36 : 0x3a2a22})); rueck.position.set(vx, 0.4 + (vh - 0.4) / 2, -Z.t / 2 + 0.06); zimmer.add(rueck);
   const glas = new THREE.MeshPhongMaterial({color: 0xe8f4ff, transparent: true, opacity: 0.14, shininess: 90, specular: 0xffffff});
-  for (let i = 0; i < 4; i++) { const boden = new THREE.Mesh(new THREE.BoxGeometry(vb - 0.1, 0.02, vt - 0.06), glas); boden.position.set(vx, 0.42 + i * 0.42, vz); zimmer.add(boden); for (let j = 0; j < 6; j++) VITRINE_FACH.push({x: Z.x + vx - vb / 2 + 0.25 + j * (vb - 0.5) / 5, y: Z.y + 0.43 + i * 0.42, z: Z.z + vz}); }
+  const led = new THREE.MeshBasicMaterial({color: 0xfff6e8});
+  for (let i = 0; i < 4; i++) {
+    const boden = new THREE.Mesh(new THREE.BoxGeometry(vb - 0.1, 0.02, vt - 0.06), glas); boden.position.set(vx, 0.42 + i * 0.42, vz); zimmer.add(boden);
+
+    // Heute: LED-Leiste vorn unter jedem Glasboden darüber
+    if (HEUTE) { const leiste = new THREE.Mesh(new THREE.BoxGeometry(vb - 0.12, 0.012, 0.02), led); leiste.position.set(vx, 0.82 + i * 0.42, vz + vt / 2 - 0.04); zimmer.add(leiste); } for (let j = 0; j < 6; j++) VITRINE_FACH.push({x: Z.x + vx - vb / 2 + 0.25 + j * (vb - 0.5) / 5, y: Z.y + 0.43 + i * 0.42, z: Z.z + vz, vorn: Z.z + vz + vt / 2 - 0.08});
+  }
+  if (HEUTE) { const vlicht = new THREE.PointLight(0xfff6e8, 1.4, 3, 1.5); vlicht.position.set(vx, 1.6, vz + 0.1); zimmer.add(vlicht); }
   const front = new THREE.Mesh(new THREE.PlaneGeometry(vb, vh - 0.4), glas); front.position.set(vx, 0.4 + (vh - 0.4) / 2, vz + vt / 2); zimmer.add(front);
   ZIMMER.vitrine = {x: Z.x + vx, y: Z.y + 1.2, z: Z.z + vz + 0.4};
   kasten(Z.x + vx - vb / 2, Z.x + vx + vb / 2, Z.z - Z.t / 2, Z.z - Z.t / 2 + vt + 0.2);
 
   // Sammelkiste unter dem Tischchen am Fenster, Waschtisch rechts mit Schüssel und Krug
-  const kiste = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.5, 0.6), holz); kiste.position.set(-Z.b / 2 + 0.8, 0.25, 1.4); zimmer.add(kiste);
-  const deckel = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.06, 0.64), dunkel); deckel.position.set(-Z.b / 2 + 0.8, 0.53, 1.4); zimmer.add(deckel);
+  const kiste = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.5, 0.6), HEUTE ? new THREE.MeshLambertMaterial({color: 0x6a8aa4}) : holz); kiste.position.set(-Z.b / 2 + 0.8, 0.25, 1.4); zimmer.add(kiste);
+  const deckel = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.06, 0.64), HEUTE ? new THREE.MeshPhongMaterial({color: 0xdde8f0, transparent: true, opacity: 0.6}) : dunkel); deckel.position.set(-Z.b / 2 + 0.8, 0.53, 1.4); zimmer.add(deckel);
   ZIMMER.kiste = {x: Z.x - Z.b / 2 + 0.8, y: Z.y + 0.5, z: Z.z + 1.4};
   kasten(Z.x - Z.b / 2, Z.x - Z.b / 2 + 1.4, Z.z + 1.0, Z.z + 1.8);
   const tisch = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.6), holz); tisch.position.set(Z.b / 2 - 0.7, 0.85, -1.2); zimmer.add(tisch);
@@ -2418,7 +2685,7 @@ function aktualisiereVitrine3D() {
 const haustuer = GEBAEUDE.find(g => g.name === "Zuhause").tuer;
 function tritEin() {
   DRINNEN.an = true; DRINNEN.raum = "zuhause"; DRINNEN.y = ZIMMER.y; DRINNEN.erlaubt = ZIMMER.erlaubt; zschau.x = ZIMMER.tuer.x; zschau.z = ZIMMER.tuer.z - 1.2; zschau.y = ZIMMER.y; zschau.gier = 0; zschau.nick = 0;
-  aktualisiereVitrine3D(); meldung("Zu Hause. Links die Sammelkiste am Fenster, hinten die Vitrine, rechts der Waschtisch.", 4);
+  aktualisiereVitrine3D(); meldung(HEUTE ? "Zu Hause. Hinten die beleuchtete Vitrine, links am Fenster der Sortierkasten, am Schreibtisch der Laptop." : "Zu Hause. Links die Sammelkiste am Fenster, hinten die Vitrine, rechts der Waschtisch.", 4);
 }
 function gehHinaus() {
   DRINNEN.an = false; DRINNEN.raum = null; zschau.x = haustuer.x + haustuer.nx * 2.2; zschau.z = haustuer.z + haustuer.nz * 2.2; zschau.y = bodenHoehe(zschau.x, zschau.z); zschau.gier = Math.atan2(-haustuer.nx, -haustuer.nz);
@@ -2545,7 +2812,7 @@ function pruefeTag() {
 }
 
 // Fenster hell bei Tag, Zimmerlicht wärmer am Abend
-RAUM_ORT.zuhause = {name: "Zuhause", zusatz: "Zschaus Wohnung in Plauen · Vitrine, Sammelkiste und Waschschüssel"};
+RAUM_ORT.zuhause = HEUTE ? {name: "Zuhause", zusatz: "Julianes Wohnung nahe Dölzschen · Vitrine, Regal und Laptop"} : {name: "Zuhause", zusatz: "Zschaus Wohnung in Plauen · Vitrine, Sammelkiste und Waschschüssel"};
 function hausSchritt() {
   pruefeTag();
   if (DRINNEN.raum !== "zuhause") return;
@@ -2708,7 +2975,7 @@ function redeMitArbeiter(b, p) {
   const q = b.q, tag = tagNummer();
   if (p.angebotTag !== tag) {
     p.angebotTag = tag;
-    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = alleMinerale(q.b).filter(m => !MINERALE[m].fossil);
+    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = sammelMinerale(q.b);
     p.angebot = minerale.length && r() < 0.45 ? Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(r() * minerale.length)], q: zufallsQualitaet(r, 0.1), bruch: q.b.id, art: "kluft", schmutzig: r() < 0.6, herkunft: "Steinbrecher", datum: datumKurz()}, {}) : null;
     if (p.angebot) Object.assign(p.angebot, fundZusatz(p.angebot.m, q.b));
   }
@@ -2773,12 +3040,12 @@ function frischesHaufwerk(q, punkt) {
     let x = punkt.x + Math.cos(w) * a, z = punkt.z + Math.sin(w) * a;
     if (bruchInnen(q, x, z) < wandVor(q, 40) + 1) { x = punkt.x - q.ux * (4 + i); z = punkt.z - q.uz * (4 + i); }
     if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); b.glitzer = null; }
-    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll});
+    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll, versetzt: true});
     b.kasten = b.gr > 0.4 ? kasten(x - b.gr * 0.75, x + b.gr * 0.75, z - b.gr * 0.75, z + b.gr * 0.75) : null;
     m.compose(new THREE.Vector3(x, b.y, z), dreh.setFromAxisAngle(ach, b.dreh), new THREE.Vector3(b.sx, b.sy, b.sz)); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
 
     // Frisch aufgerissene Klüfte: öfter etwas drin, und es glitzert
-    const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil);
+    const minerale = sammelMinerale(q.b);
     b.fund = minerale.length && Math.random() < 0.5 ? {m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random, 0.05)} : null;
     if (b.fund && Math.random() < 0.6) { const s = new THREE.Sprite(GLITZER_MAT.clone()); s.position.set(x, b.y + b.sy * 1.05 + 0.08, z); s.userData = {phase: Math.random() * 6, block: b}; scene.add(s); GLITZER.push(s); b.glitzer = s; }
   });
@@ -2876,7 +3143,7 @@ function bruchSchritt(dt) {
     STAND.dachTag = tag;
     for (const id of Object.keys(STAND.bekannt)) {
       const q = BRUCH_ORTE.find(o => o.b.id === id); if (!q || jetzt().getDay() === 0 || Math.random() > 0.2) continue;
-      const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil); if (!minerale.length) continue;
+      const minerale = sammelMinerale(q.b); if (!minerale.length) continue;
       const s = Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random), bruch: id, art: "kluft", schmutzig: true, herkunft: "von den Arbeitern", datum: datumKurz()}, {});
       (STAND.dach[id] = STAND.dach[id] || []).push(s); if (typeof STAND.dachGeprueft[id] !== "number") STAND.dachGeprueft[id] = tag;
     }
@@ -2942,6 +3209,7 @@ function heutigeSammler() {
 }
 let sammlerTag = -1, sammlerHeute = [];
 function zerbrecheBlockStill(b) {
+  merkeZerklopft(b);
   b.weg = true; if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); const i = GLITZER.indexOf(b.glitzer); if (i >= 0) GLITZER.splice(i, 1); b.glitzer = null; }
   const m = new THREE.Matrix4(); m.makeScale(0, 0, 0); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
 }
@@ -3013,7 +3281,7 @@ function steinschlagSchritt(dt) {
       STAND.regenGeprueft = tag;
       for (const q of BRUCH_ORTE) {
         if (Math.random() > 0.45) continue;
-        const minerale = alleMinerale(q.b).filter(m => !MINERALE[m].fossil); if (!minerale.length) continue;
+        const minerale = sammelMinerale(q.b); if (!minerale.length) continue;
         const A = q.tiefe / 2 - WAND, S = q.breite / 2 - WAND, p = lokal(q, A - wandVor(q, 40) - 1.2, (Math.random() * 2 - 1) * (S - 5));
         const m = minerale[Math.floor(Math.random() * minerale.length)];
         const s = Object.assign({id: STAND.naechsteId++, m, q: Math.max(1, zufallsQualitaet(Math.random) - 1), bruch: q.b.id, art: "halde", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(m, q.b));
@@ -3076,6 +3344,8 @@ STAND.laden = STAND.laden || {}; STAND.auftraege = STAND.auftraege || []; STAND.
 // ----- Räume: weit draußen gebaut, die Tür führt hinein und wieder hinaus -----
 const RAEUME = {};
 function baueRaum({id, x, z, b, t, h = 3.6, wand = "#d8ccb0", muster = "rgba(120,90,60,.3)", boden = 0x8a6a48, ort, tuerAussen, offen = () => true, zu = ""}) {
+  // Heute tragen die Räume ihre heutigen Namen (Börse, Senckenberg)
+  if (HEUTE && HEUTE_NAMEN[ort.name]) ort = {name: HEUTE_NAMEN[ort.name][0], zusatz: HEUTE_NAMEN[ort.name][1]};
   const tex = leinwand(256, 256, (g, w, hh) => { g.fillStyle = wand; g.fillRect(0, 0, w, hh); g.strokeStyle = muster; g.lineWidth = 3; for (let i = 0; i < w; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, hh); g.stroke(); } });
   tex.repeat.set(b / 3, 1);
   const gruppe = new THREE.Group(); gruppe.position.set(x, 0, z); scene.add(gruppe);
@@ -3117,15 +3387,20 @@ const LADEN_PLAETZE = [];
   for (let i = 0; i < 3; i++) { const bord = new THREE.Mesh(new THREE.BoxGeometry(5, 0.05, 0.4), holz); bord.position.set(0, 0.9 + i * 0.55, -2.8); g.add(bord); }
   for (let i = 0; i < 6; i++) LADEN_PLAETZE.push({x: laden.x - 1.8 + (i % 3) * 1.8 + (i >= 3 ? 0.4 : 0), y: 1.45 + Math.floor(i / 3) * 0.55, z: laden.z - 2.8});
   // Droop hinter der Theke, mit Schürze
-  const droop = figur({weste: 0x2a2a30, hose: 0x26262c, muetze: 0x2a2a2e, bart: 0x8a8478, meister: true}); droop.boden = 0; droop.g.position.set(laden.x, 0, laden.z - 1.4); g.parent.add(droop.g); pose(droop, "stehen", 0);
+  const droop = figur(HEUTE ? {hemd: 0x6a8a5a, weste: 0x3a4a3a, hose: 0x2a3a5a, muetze: 0x8a8478, haut: 0xe0b090, bart: null, modern: true} : {weste: 0x2a2a30, hose: 0x26262c, muetze: 0x2a2a2e, bart: 0x8a8478, meister: true}); droop.boden = 0; droop.g.position.set(laden.x, 0, laden.z - 1.4); g.parent.add(droop.g); pose(droop, "stehen", 0);
   const schuerze = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.7, 0.02), figurMat(0xe8e4d8)); schuerze.position.set(0, 0.95, 0.2); droop.koerper.add(schuerze);
   laden.droop = droop;
-  INTERAKTIONEN.push({x: laden.x, y: 1.5, z: laden.z - 1.3, r: 3.2, winkel: 0.5, text: "Carl Droop: Stufen verkaufen", wann: () => DRINNEN.raum === "laden", aktion: () => { meldung(`Droop: „Was haben Sie mir mitgebracht, ${anrede()}? Gewaschen zahle ich mehr.“`, 4); zeigeRucksackPanel(); }});
+  INTERAKTIONEN.push({x: laden.x, y: 1.5, z: laden.z - 1.3, r: 3.2, winkel: 0.5, text: HEUTE ? "Händler: Stufen verkaufen" : "Carl Droop: Stufen verkaufen", wann: () => DRINNEN.raum === "laden", aktion: () => { meldung(`${HEUTE ? "Händler" : "Droop"}: „Was haben Sie mir mitgebracht, ${anrede()}? Gewaschen zahle ich mehr.“`, 4); zeigeRucksackPanel(); }});
 }
 /// Droops Angebot für heute (wie ladenBestand im 2D-Spiel)
 function ladenBestand() {
   const tag = tagNummer();
   if (STAND.laden.tag === tag) return STAND.laden.bestand;
+
+  // Was gestern liegen blieb, kommt in Droops Lager (das taucht heute ohne Finder wieder auf)
+  if (!HEUTE && STAND.laden.bestand) {
+    STAND.droopLager = (STAND.droopLager || []).concat(STAND.laden.bestand.map(s => archivStufe(s, {id: "lager-" + s.id, finder: "", lager: true}))).slice(-30);
+  }
   const r = zufallAus(saatAus("laden" + tag)), sammelbar = BRUECHE.filter(b => b.kluft.length), bestand = [], jahr = jetzt().getFullYear();
   for (let k = 0; k < 5; k++) {
     const b = sammelbar[Math.floor(r() * sammelbar.length)], liste = b.kluft.concat(b.peg, b.erz).filter(m => MINERALE[m]), m = liste[Math.floor(r() * liste.length)], q = zufallsQualitaet(r, 0.1);
@@ -3133,7 +3408,18 @@ function ladenBestand() {
   }
   if (r() < 0.4) { const q = 2 + Math.floor(r() * 3); bestand.push({id: 70000 + tag * 10 + 6, m: "amethyst", bruch: "R", q, art: "kluft", schmutzig: false, preis: Math.max(1, Math.round(MINERALE.amethyst.wert * Q_FAKTOR[q] * 1.5))}); }
   if (jahr >= 1914 && r() < 0.6) { const echt = r() < 0.35, q = 3 + Math.floor(r() * 3); bestand.push({id: 70000 + tag * 10 + 7, m: "schwarzamethyst", bruch: "R", q, art: "hoehle", schmutzig: false, baryt: echt, falsch: !echt, preis: Math.round(MINERALE.schwarzamethyst.wert * Q_FAKTOR[q] * 1.3)}); }
-  STAND.laden = {tag, bestand: bestand.slice(0, 6)}; speichere();
+  const regal = bestand.slice(0, HEUTE ? 4 : 6);
+
+  // Heute: Stufen aus alten Sammlungen – was Zschau und Bindrich an Droop verkauft haben, mit Originaletikett
+  if (HEUTE) {
+    const erworben = new Set(STAND.droopErworben || []), archiv = leseArchiv(ARCHIV.droop, []).filter(s => MINERALE[s.m] && !erworben.has(s.id));
+    for (let n = 0; n < Math.min(2, archiv.length); n++) {
+      const a = archiv[(tag * 3 + n) % archiv.length];
+      if (regal.some(x => x.archivId === a.id)) continue;
+      regal.push(Object.assign({}, a, {id: 80000 + tag * 10 + n, archivId: a.id, schmutzig: false, alt: true, preis: Math.max(2, Math.round(MINERALE[a.m].wert * Q_FAKTOR[a.q] * 1.6))}));
+    }
+  }
+  STAND.laden = {tag, bestand: regal}; speichere();
   return STAND.laden.bestand;
 }
 let ladenModelle = [];
@@ -3143,13 +3429,21 @@ function zeigeLadenRegal() {
   ladenModelle = [];
   ladenBestand().forEach((s, i) => {
     const p = LADEN_PLAETZE[i], m = stufe3D(s); m.scale.setScalar(2.2); m.position.set(p.x, p.y - 0.5, p.z); m.rotation.y = i; scene.add(m); ladenModelle.push(m);
+    if (s.alt) ladenModelle.push(etikettVor(s, p.x + 0.12, p.y - 0.5, p.z + 0.14, 0.2));
     INTERAKTIONEN.push({ladenStufe: s, x: p.x, y: p.y - 0.4, z: p.z, r: 3.4, winkel: 0.25, text: `Ansehen: ${stufenTitel(s)} – ${s.preis} ${WAEHRUNG_KURZ}`, wann: () => DRINNEN.raum === "laden", aktion: () => {
-      betrachte(s, {neu: true, preis: s.preis, zusatz: s.m === "schwarzamethyst" ? `„Ein schwarzer Amethyst vom Plauenschen Grund“, sagt ${HEUTE ? "der Händler" : "Droop"}. Schau ihn dir unter der Lupe genau an!` : `${HEUTE ? "Der Händler" : "Droop"}: „${imBruchText(s.bruch)[0].toUpperCase() + imBruchText(s.bruch).slice(1)}, ${anrede()}. Ein schönes Stück.“`});
-      BLICK.nachKauf = () => { STAND.laden.bestand = STAND.laden.bestand.filter(x => x !== s); s.herkunft = "Carl Droop"; delete s.preis; speichere(); setTimeout(zeigeLadenRegal, 50); };
+      betrachte(s, {neu: true, preis: s.preis, zusatz: s.alt ? `Händler: „Aus einer alten Sammlung, mit Originaletikett.“ ${etikettText(s)}` : s.m === "schwarzamethyst" ? `„Ein schwarzer Amethyst vom Plauenschen Grund“, sagt ${HEUTE ? "der Händler" : "Droop"}. Schau ihn dir unter der Lupe genau an!` : `${HEUTE ? "Der Händler" : "Droop"}: „${imBruchText(s.bruch)[0].toUpperCase() + imBruchText(s.bruch).slice(1)}, ${anrede()}. Ein schönes Stück.“`});
+      BLICK.nachKauf = () => {
+        STAND.laden.bestand = STAND.laden.bestand.filter(x => x !== s); delete s.preis;
+
+        // Altes Stück: Finder und Funddatum bleiben auf dem Etikett, der Händler merkt sich, dass es weg ist
+        if (s.archivId) { STAND.droopErworben = (STAND.droopErworben || []).concat(s.archivId); s.herkunft = s.finder ? "Samml. " + s.finder : "alter Bestand Droop"; s.finder = s.finder || ""; }
+        else { s.herkunft = HEUTE ? "Mineralienbörse" : "Carl Droop"; s.finder = ""; }
+        speichere(); setTimeout(zeigeLadenRegal, 50);
+      };
     }});
   });
 }
-laden.beimBetreten = () => { zeigeLadenRegal(); meldung(`Droop: „Guten Tag, ${anrede()}! Heute habe ich ${ladenBestand().length} Stücke aus dem Grund im Regal.“`, 4); };
+laden.beimBetreten = () => { zeigeLadenRegal(); meldung(HEUTE ? `Am Stand „Stufen aus Altsammlungen“: „Guten Tag, ${anrede()}! ${ladenBestand().length} Stücke aus dem Plauenschen Grund – manche noch mit Originaletikett.“` : `Droop: „Guten Tag, ${anrede()}! Heute habe ich ${ladenBestand().length} Stücke aus dem Grund im Regal.“`, 5); };
 
 // ===================== Felsenkeller: Isis-Abend =====================
 const felsenkeller = baueRaum({id: "felsenkeller", x: 0, z: 1800, b: 11, t: 8, wand: "#c8b48c", muster: "rgba(90,60,30,.35)", boden: 0x5a4430, ort: {name: "Felsenkeller", zusatz: "Brauerei im Grund · abends von 18 bis 23 Uhr treffen sich hier die Mitglieder der Isis"}, tuerAussen: tuerVon("Felsenkeller")});
@@ -3174,6 +3468,7 @@ const isisDa = () => { const h = uhrStunden(); return h >= 18 && h < 23; };
 function isisNamen() {
   if (HEUTE) return ["Uwe vom Geologieverein", "Frau Dr. Heinze", "Thomas aus dem Klettergarten", "Steffen aus Freital", "ein Student der TU Dresden"];
   const jahr = jetzt().getFullYear(), namen = ["Gymnasiast Lehmann", "Apotheker Seidel"];
+  if (GEINITZ) namen.push("Oberlehrer Zschau");
   if (jahr <= 1917) namen.push("Hofrat Engelhardt"); if (jahr >= 1894) namen.push("Professor Kalkowsky");
   if (jahr >= 1900 && jahr < BINDRICH_AB) namen.push("der junge Bindrich"); if (jahr >= 1894 && jahr <= 1918) namen.push("Professor Doss aus Riga");
   if (jahr >= BINDRICH_AB) namen.push("Dr. Johannes Süß"); if (jahr >= 1915) namen.push("der junge Walther Fischer");
@@ -3213,10 +3508,12 @@ function isisTipp() {
   const jahr = jetzt().getFullYear(), tag = tagNummer(), tipps = [];
   tipps.push(wetterAm(tag + 1) === "regen" ? "Morgen soll es regnen. Danach lohnt es sich, am Wandfuß nach ausgebrochenen Brocken zu schauen!" : "Nach einem Regentag liegt oft etwas Loses unten an der Wand – meist angewittert, aber aufheben darf man es.");
   tipps.push("Wer unterhöhlt, dem kommt die Wand entgegen. Lieber mit dem Meißel arbeiten.");
+  if (!HEUTE && !GEINITZ && jahr <= GEINITZ_BIS) tipps.push("Professor Geinitz sucht Versteinerungen aus dem Pläner – oben im Ratssteinbruch und im Forsthausbruch liegt der Pläner auf dem Syenit.", "Geinitz sagt, am Hohen Stein brandete einst das Kreidemeer gegen die Syenitklippen.");
   tipps.push("In den Begerbrüchen steht der alte Beger oft selbst an der Bude. Ein Schein von ihm gilt für alle seine Brüche.");
   tipps.push("Droop zahlt für gewaschene Stücke deutlich mehr. Den Dreck vom Grund will keiner kaufen.");
   tipps.push("Auf der Heidenschanze schaut der Körner manchmal vormittags nach seinem Bruch.");
-  if (!istBindrich()) {
+  if (GEINITZ) tipps.push("Herr Professor, im Unteren Forsthausbruch liegt oben der Pläner auf dem Syenit – die Arbeiter werfen ihn mit dem Abraum hinunter.", "Am Hohen Stein, in der Mergeltasche der alten Brandungsklippe, steckt der Mergel voller Versteinerungen.", "Im Oberen Forsthausbruch bei Andrich kommt auch Pläner herunter – fragen Sie den Bruchmeister.", "Der Oberlehrer Zschau sammelt nur Minerale. Versteinerungen gibt er Ihnen gern.");
+  else if (!istBindrich()) {
     tipps.push(`${anrede()}, Ihre Kalkspäte aus dem Grund sind ja inzwischen berühmt!`, "Ihr Orthit damals, 1852 – den hatte vorher keiner im Grund gefunden.");
     if (jahr <= 1893) tipps.push("Wann schreiben Sie endlich für die Isis über die Zeolithe im Grund, Herr Professor?");
     if (jahr >= 1894 && jahr <= 1897) tipps.push("Der Doss aus Riga war wieder im Grund – im Hurbanschen Bruch sucht er Titanit, der zu Anatas geworden ist.");
@@ -3239,14 +3536,15 @@ felsenkeller.beimBetreten = () => meldung(isisDa() ? "Am Stammtisch sitzen die M
 function felsenkellerSchritt() { for (const p of ISIS) p.f.g.visible = isisDa(); }
 
 // ===================== Museum im Zwinger: Aufträge =====================
-const museum = baueRaum({id: "museum", x: 0, z: 1900, b: 14, t: 9, h: 5, wand: "#e4dcc8", muster: "rgba(150,130,100,.25)", boden: 0x9a8a72, ort: {name: "Museum im Zwinger", zusatz: "Mineralogisches Museum · sucht Stücke aus dem Plauenschen Grund · werktags 9–17 Uhr"}, tuerAussen: tuerVon("Museum im Zwinger"), offen: () => { const d = jetzt(), h = d.getHours(); return d.getDay() !== 0 && h >= 9 && h < 17; }, zu: "Das Museum im Zwinger hat geschlossen (werktags 9–17 Uhr)."});
+const museum = baueRaum({id: "museum", x: 0, z: 1900, b: 14, t: 9, h: 5, wand: "#e4dcc8", muster: "rgba(150,130,100,.25)", boden: 0x9a8a72, ort: {name: "Museum im Zwinger", zusatz: "Mineralogisches Museum · sucht Stücke aus dem Plauenschen Grund · werktags 9–17 Uhr"}, tuerAussen: tuerVon("Museum im Zwinger"), offen: () => { const d = jetzt(), h = d.getHours(); return GEINITZ || (d.getDay() !== 0 && h >= 9 && h < 17); }, zu: "Das Museum im Zwinger hat geschlossen (werktags 9–17 Uhr)."});
 {
   const g = museum.gruppe, glas = new THREE.MeshPhongMaterial({color: 0xe8f4ff, transparent: true, opacity: 0.15, shininess: 90});
   for (let i = 0; i < 4; i++) {
     const x = -4.5 + i * 3, sockel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.9), figurMat(0x5a4632)); sockel.position.set(x, 0.45, -2); g.add(sockel);
     const haube = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.7, 0.9), glas); haube.position.set(x, 1.25, -2); g.add(haube);
     kasten(museum.x + x - 0.8, museum.x + x + 0.8, museum.z - 2.5, museum.z - 1.5);
-    for (let k = 0; k < 2; k++) { const m = ["kalkspat", "titanit", "orthit", "laumontit", "amethyst", "natrolith", "molybdaenglanz", "schwerspat"][i * 2 + k]; if (!MINERALE[m]) continue; const s = stufe3D({id: 90000 + i * 2 + k, m, q: 4, bruch: "F"}); s.scale.setScalar(1.6); s.position.set(museum.x + x - 0.4 + k * 0.8, 0.92, museum.z - 2); scene.add(s); }
+    // Heute zeigen die Vitrinen Zschaus Sammlung (siehe teil4k_zeitreise.js), sonst den alten Museumsbestand
+    if (!(HEUTE && leseArchiv(ARCHIV.sammlung, []).length)) for (let k = 0; k < 2; k++) { const m = ["kalkspat", "titanit", "orthit", "laumontit", "amethyst", "natrolith", "molybdaenglanz", "schwerspat"][i * 2 + k]; if (!MINERALE[m]) continue; const s = stufe3D({id: 90000 + i * 2 + k, m, q: 4, bruch: "F"}); s.scale.setScalar(1.6); s.position.set(museum.x + x - 0.4 + k * 0.8, 0.92, museum.z - 2); scene.add(s); }
   }
   const kustos = figur({weste: 0x24262e, hose: 0x26262c, muetze: 0x18181c, bart: 0xa8a098, meister: true}); kustos.boden = 0; kustos.g.position.set(museum.x + 4.5, 0, museum.z + 1); kustos.g.rotation.y = -Math.PI / 2; scene.add(kustos.g); pose(kustos, "stehen", 0);
   INTERAKTIONEN.push({x: museum.x + 4.5, y: 1.5, z: museum.z + 1, r: 3.4, winkel: 0.5, text: "Kustos: Aufträge ansehen und Stücke abgeben", wann: () => DRINNEN.raum === "museum", aktion: redeMitKustos});
@@ -3262,13 +3560,23 @@ function pruefeAuftraege() {
   if (STAND.auftraege.length >= 3) return;
   if (!STAND.ersterAuftrag) { STAND.ersterAuftrag = true; STAND.auftraege.push({id: "a0", m: "molybdaenglanz", bruch: "J2", minQ: 4, frist: saisonEnde(tag) + SAISON_TAGE, lohn: 40}); return; }
   const r = zufallAus(saatAus("auftrag" + tag)), sammelbar = BRUECHE.filter(b => b.kluft.length), b = sammelbar[Math.floor(r() * sammelbar.length)];
+  if (!HEUTE && jetzt().getFullYear() <= GEINITZ_BIS && r() < 0.35) {
+    const fb = BRUECHE.find(x => x.id === (r() < 0.7 ? "R" : "F")), fl = (fb.fossil || []).filter(m => MINERALE[m]), fm = fl[Math.floor(r() * fl.length)];
+    STAND.auftraege.push({id: "g" + tag, m: fm, bruch: fb.id, minQ: 3, frist: saisonEnde(tag) - tag < 3 ? saisonEnde(tag) + SAISON_TAGE : saisonEnde(tag), lohn: Math.round(MINERALE[fm].wert * Q_FAKTOR[3] * 2.5 + 6), geinitz: true});
+    return;
+  }
   const liste = b.kluft.concat(b.peg, b.erz).filter(m => MINERALE[m] && MINERALE[m].wert >= 3);
   if (!liste.length) return;
   const m = liste[Math.floor(r() * liste.length)], minQ = 3 + (r() < 0.4 ? 1 : 0);
   STAND.auftraege.push({id: "a" + tag, m, bruch: b.id, minQ, frist: saisonEnde(tag) - tag < 3 ? saisonEnde(tag) + SAISON_TAGE : saisonEnde(tag), lohn: Math.round(MINERALE[m].wert * Q_FAKTOR[minQ] * 2.5 + 6)});
 }
 function redeMitKustos() {
+  // 1871 ist Geinitz selbst der Direktor: der Kustos legt seine Funde in die Vitrinen
+  if (GEINITZ) { meldung(`Kustos: „Herr Direktor! Was Sie aus dem Pläner mitbringen, kommt gleich mit Etikett in die Vitrinen.“ ${belegFehltText()}`, 9); zeigeRucksackPanel("Vitrine"); return; }
   pruefeAuftraege(); speichere();
+
+  // Nach Geinitz' Ruhestand nimmt der Kustos die Versteinerungen für dessen Sammlung an
+  if (!HEUTE && !geinitzImMuseum() && verkaufeFossilien("Der Kustos", true)) return;
   if (!STAND.auftraege.length) { meldung(`Kustos: „Im Moment suchen wir nichts, ${anrede()}. Schauen Sie in ein paar Tagen wieder vorbei.“`, 5); return; }
   for (const a of STAND.auftraege) {
     const s = STAND.rucksack.find(x => x.m === a.m && x.bruch === a.bruch && x.q >= a.minQ && !x.falsch);
@@ -3526,9 +3834,17 @@ function saisonSchritt() {
   if (j < alt) return;   // Zeit zurückgesetzt (neuer Spielstand): still übernehmen STAND.auftraege.forEach(a => a.frist = Math.max(a.frist, tagNummer()));
   let text = `Die Sammelsaison ${alt} ist vorbei, über den Winter ruhen die Brüche. Weiter im Mai ${j}!`;
   if (alt === ZSCHAU_ENDE || (alt < BINDRICH_AB && j >= BINDRICH_AB)) text = `Ernst Fürchtegott Zschau ist im Winter gestorben (1828–1909). Johannes Bindrich übernimmt seine Sammlung – Vitrine, Kiste und Rucksack – und sammelt im Grund weiter. Saison ${j}.`;
+  if (GEINITZ && j === 1872) text += " Der Rat zu Dresden hat den Unteren Forsthausbruch gekauft – von jetzt an heißt er Ratssteinbruch.";
+  if (GEINITZ && j === 1875) text += " Das letzte Jahr für das „Elbthalgebirge“ – was der Belegsammlung noch fehlt, sagt dir der Kustos.";
   if (j === 1911) text += " Im Ratssteinbruch schießen sie die Südwand vor – wer weiß, was dahinter steckt …";
   if (j === 1921) text += " Die Arbeiter im Ratssteinbruch munkeln von Hohlräumen hinter der Südwand. Beim nächsten Schuss dort könnte es so weit sein …";
   if (j === HIST_ENDE && alt === HIST_ENDE) return;
+
+  // Über den Winter sind die Brüche weiter in den Hang gewachsen: die Welt für das neue Jahr bauen (neu laden)
+  if (!HEUTE && !TEST && j !== BAUJAHR) {
+    STAND.minuten = ZEIT.minuten; STAND.naechsteMeldung = text; speichere();
+    $("startUnter").textContent = text; oeffne("start"); location.reload(); return;
+  }
   speichere(); meldung(text, 9);
   $("startTitel").textContent = "Plauenscher Grund · " + j;
 }
@@ -3854,7 +4170,7 @@ function eintragen() {
   if (neueBrueche.length) texte.push(`${neueBrueche.length === 1 ? "ein Bruchfoto" : neueBrueche.length + " Bruchfotos"} (${neueBrueche.map(([id]) => id).join(", ")})`);
 
   // Eigenfunde mit Foto; der erste Nachweis eines Minerals aus einem Bruch zählt mehr
-  const funde = STAND.rucksack.concat(STAND.vitrine, STAND.kiste).filter(s => s && s.foto && s.herkunft === "selbst" && !s.eingetragen);
+  const funde = STAND.rucksack.concat(Object.values(STAND.vitrine), STAND.kiste).filter(s => s && s.foto && s.herkunft === "selbst" && !s.eingetragen);
   let erst = 0;
   for (const s of funde) {
     const schluessel = s.m + ":" + s.bruch, neu = !STAND.eingetragen[schluessel];
@@ -3927,13 +4243,572 @@ function julianeSchritt() {
 }
 
 
+// ===================== Fundortetiketten, Zeitreise mit dem Fundzettel, Zschaus Sammlung heute =====================
+// Wie im 2D-Spiel: Jede Stufe in der Vitrine hat ein Fundortetikett. Hat Zschau 20 Fächer belegt, liegt auf seinem Schreibtisch
+// ein seltsamer, gedruckter Fundzettel aus der Zukunft – damit reist man in die Gegenwart; Juliane kommt mit Zschaus altem,
+// vergilbtem Zettel zurück. Zschaus Vitrine steht heute im Museum, was er und Bindrich an Droop verkauft haben, liegt bei
+// den Händlern (mit Originaletikett), Droops Lagerbestand und Gekauftes ohne Finder. Stücke nimmt man einzeln aus der Vitrine.
+
+const ZEITREISE_AB = 20;
+
+// ----- Fundortetikett -----
+/// Was auf dem Etikett steht
+function etikettDaten(s) {
+  const b = s.bruch === "HS" ? {name: "Hoher Stein, Mergeltasche"} : BRUECHE.find(x => x.id === s.bruch), finder = sammlerVon(s);
+  const legText = finder ? (HEUTE && finder === "J. Ramm" ? finder : "Samml. " + finder) : s.lager ? "Lager C. Droop" : s.herkunft && s.herkunft !== "selbst" ? "erw. " + s.herkunft.replace(/^Steinbrecher .*/, "v. Steinbrecher") : "";
+  return {mineral: stufenTitel(s), fundort: "Plauenscher Grund", bruch: b ? b.name : s.bruch, datum: s.datum || "", leg: s.geinitz ? "Samml. Geinitz" + (finder ? ", leg. " + finder : "") : legText, modern: HEUTE && finder === "J. Ramm", alt: HEUTE && finder !== "J. Ramm"};
+}
+function etikettText(s) {
+  const e = etikettDaten(s);
+  return `Etikett: ${e.mineral} · ${e.fundort}, ${e.bruch}${e.datum ? " · " + e.datum : ""}${e.leg ? " · " + e.leg : ""}`;
+}
+/// Etikett als Bild: früher handgeschrieben mit Tinte auf Karton (heute vergilbt), heute gedruckt mit QR-Code
+const ETIKETT_BILDER = new Map();
+function etikettTextur(s) {
+  const e = etikettDaten(s), schluessel = JSON.stringify(e);
+  if (ETIKETT_BILDER.has(schluessel)) return ETIKETT_BILDER.get(schluessel);
+  const t = leinwand(512, 288, (g, w, h) => {
+    if (e.modern) {
+
+      // Gedruckt: weißes Papier, graue Feldnamen, Werte in Schreibschrift (Bleistift), QR-Code rechts unten
+      g.fillStyle = "#fbfbf8"; g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#9aa0aa"; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12);
+      const feld = (name, wert, x, y, breite) => {
+        g.fillStyle = "#8a8a94"; g.font = "bold 20px Arial, sans-serif"; g.fillText(name, x, y - 30);
+        g.strokeStyle = "#c4c8d4"; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + breite, y + 8); g.stroke();
+        g.fillStyle = "#3a3a44"; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText(wert, x + 2, y, breite - 4);
+      };
+      feld("MINERAL", e.mineral, 24, 72, 464);
+      feld("FUNDORT", e.fundort + ", " + e.bruch, 24, 150, 464);
+      feld("FUNDDATUM", e.datum, 24, 240, 200);
+      feld("LEG.", e.leg, 244, 240, 150);
+      const r = festerZufall(schluessel); g.fillStyle = "#1a1a1a";
+      for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) if ((i < 2 && j < 2) || (i > 4 && j < 2) || (i < 2 && j > 4) || r() < 0.45) g.fillRect(420 + i * 10, 186 + j * 10, 10, 10);
+      return;
+    }
+
+    // Handgeschrieben: Karton mit Doppelrand, Tinte; heute vergilbt und etwas fleckig
+    g.fillStyle = e.alt ? "#e6d4a2" : "#f6f0dc"; g.fillRect(0, 0, w, h);
+    if (e.alt) for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(140,100,40,${Math.random() * 0.12})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 18, 0, 7); g.fill(); }
+    g.strokeStyle = "#7a6a4a"; g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16); g.lineWidth = 1; g.strokeRect(16, 16, w - 32, h - 32);
+    g.fillStyle = e.alt ? "#4a3a28" : "#1e2a4a"; g.textAlign = "center";
+    g.font = "italic bold 44px Georgia, serif"; g.fillText(e.mineral, w / 2, 76, w - 60);
+    g.font = "italic 30px Georgia, serif"; g.fillText(e.fundort, w / 2, 126, w - 60); g.fillText(e.bruch, w / 2, 166, w - 60);
+    g.font = "italic 28px Georgia, serif"; g.textAlign = "left"; g.fillText(e.datum, 36, 240, 200);
+    g.textAlign = "right"; g.fillText(e.leg, w - 36, 240, 270);
+  });
+  ETIKETT_BILDER.set(schluessel, t);
+  return t;
+}
+/// Etikett schräg vor eine Stufe legen (Vitrine, Regal, Museum)
+function etikettVor(s, x, y, z, breite = 0.14, dreh = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(breite, breite * 0.5625), new THREE.MeshLambertMaterial({map: etikettTextur(s)}));
+  m.rotation.set(-1.05, dreh, 0, "YXZ"); m.position.set(x, y + breite * 0.12, z); scene.add(m);
+  return m;
+}
+
+// ----- Vitrine (und heute das offene Regal): Stufen mit Etikett, einzeln herausnehmen und ansehen -----
+let vitrinenEtiketten = [];
+const REGAL_FACH = [];
+/// Stufen in Fächer stellen; jede lässt sich mit E herausnehmen, in der Hand drehen und wieder hineinstellen
+function stelleAuf(liste, faecher, merker, art, text) {
+  liste.slice(0, faecher.length).forEach((s, i) => {
+    const f = faecher[i], m = stufe3D(s); m.scale.setScalar(1.25); m.rotation.y = 0.3 + (i % 3) * 0.4; m.position.set(f.x, f.y + 0.01, f.z); scene.add(m); vitrinenBilder.push(m);
+    const e = etikettVor(s, f.ex ?? f.x + 0.02, f.y + 0.012, f.ez ?? f.vorn, 0.13, f.dreh || 0); vitrinenEtiketten.push(e);
+    INTERAKTIONEN.push({[merker]: s, x: f.x, y: f.y + 0.1, z: f.z, r: 2.4, winkel: 0.14, text: `${text}: ${stufenTitel(s)}`, wann: () => DRINNEN.raum === "zuhause" && !BLICK.an, aktion: () => {
+      m.visible = false; e.visible = false;
+      betrachte(s, {zusatz: etikettText(s) + ` (E: zurück ${art})`, zurueck: () => { m.visible = true; e.visible = true; }});
+    }});
+  });
+}
+aktualisiereVitrine3D = function () {
+  for (const m of vitrinenBilder.concat(vitrinenEtiketten)) scene.remove(m);
+  vitrinenBilder = []; vitrinenEtiketten = [];
+  for (let i = INTERAKTIONEN.length - 1; i >= 0; i--) if (INTERAKTIONEN[i].vitrinenStufe || INTERAKTIONEN[i].regalStufe) INTERAKTIONEN.splice(i, 1);
+  aktualisiereMuseum3D();
+  if (!GEINITZ) stelleAuf(Object.values(STAND.vitrine).sort((a, b) => a.bruch.localeCompare(b.bruch) || a.m.localeCompare(b.m)), VITRINE_FACH, "vitrinenStufe", "in die Vitrine", "Aus der Vitrine nehmen");
+  if (HEUTE) stelleAuf(STAND.kiste, REGAL_FACH, "regalStufe", "ins Regal", "Aus dem Regal nehmen");
+};
+
+// ----- Julianes Wohnung heute: Sofa, Teppich, Pflanze, Stehlampe, Bilder und ein offenes Wandregal mit Spots -----
+if (HEUTE) {
+  const Z = ZIMMER, g = new THREE.Group(); g.position.set(Z.x, Z.y, Z.z); scene.add(g);
+  const teil = (geo, farbe, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: farbe})); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+
+  // Sofa an der Vorderwand, Blick auf die Vitrine
+  teil(new THREE.BoxGeometry(2.2, 0.42, 0.9), 0x4a6a7a, -1.5, 0.21, 2.95);
+  teil(new THREE.BoxGeometry(2.2, 0.5, 0.2), 0x4a6a7a, -1.5, 0.66, 3.3);
+  for (const dx of [-1.15, 1.15]) teil(new THREE.BoxGeometry(0.2, 0.62, 0.9), 0x42606e, -1.5 + dx, 0.31, 2.95);
+  for (const dx of [-0.5, 0.5]) teil(new THREE.BoxGeometry(0.9, 0.14, 0.7), 0x5a7a8a, -1.5 + dx, 0.49, 2.9);
+  kasten(Z.x - 2.75, Z.x - 0.25, Z.z + 2.45, Z.z + Z.t / 2);
+
+  // Teppich, Couchtisch mit Bestimmungsbuch, Pflanze in der Ecke, Stehlampe
+  const teppich = teil(new THREE.PlaneGeometry(2.6, 1.7), 0xb8a080, -1.4, 0.006, 1.3); teppich.rotation.x = -Math.PI / 2;
+  teil(new THREE.BoxGeometry(1.0, 0.04, 0.55), 0xeeeeea, -1.5, 0.42, 1.6);
+  for (const [dx, dz] of [[-0.45, -0.22], [0.45, -0.22], [-0.45, 0.22], [0.45, 0.22]]) teil(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6), 0x9a9a9c, -1.5 + dx, 0.21, 1.6 + dz);
+  teil(new THREE.BoxGeometry(0.22, 0.04, 0.3), 0x2a5a8a, -1.6, 0.46, 1.6, 0.3);
+  kasten(Z.x - 2.05, Z.x - 0.95, Z.z + 1.3, Z.z + 1.9);
+  teil(new THREE.CylinderGeometry(0.2, 0.16, 0.4, 12), 0xd8d4cc, -4.05, 0.2, -3.05);
+  for (let i = 0; i < 9; i++) { const blatt = teil(new THREE.SphereGeometry(0.22, 7, 5), 0x3a7a3a, -4.05 + Math.sin(i * 2.1) * 0.18, 0.6 + i * 0.09, -3.05 + Math.cos(i * 2.1) * 0.18); blatt.scale.set(1, 0.5, 1); }
+  kasten(Z.x - 4.4, Z.x - 3.7, Z.z - 3.5, Z.z - 2.7);
+  teil(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 16), 0x3a3a3e, 0.2, 0.015, 3.05);
+  teil(new THREE.CylinderGeometry(0.015, 0.015, 1.6, 6), 0x3a3a3e, 0.2, 0.8, 3.05);
+  teil(new THREE.CylinderGeometry(0.14, 0.22, 0.24, 16, 1, true), 0xf4ead4, 0.2, 1.65, 3.05).material.side = THREE.DoubleSide;
+  const steh = new THREE.PointLight(0xffe0b0, 0.8, 5, 1.6); steh.position.set(Z.x + 0.2, 1.55, Z.z + 3.05); scene.add(steh);
+
+  // Zwei gerahmte Bilder: der Ratssteinbruch um 1900 und ein Kristall
+  for (const [x, farbe] of [[-3.2, 0x8a7a6a], [1.0, 0x6a5a8a]]) {
+    teil(new THREE.BoxGeometry(0.7, 0.5, 0.03), 0x2a2a2e, x, 1.9, -Z.t / 2 + 0.02);
+    teil(new THREE.PlaneGeometry(0.62, 0.42), farbe, x, 1.9, -Z.t / 2 + 0.04);
+  }
+
+  // Offenes Wandregal rechts mit Spots: die Dubletten (Sammelkiste) stehen hier wie bei Droop im Regal
+  const rx = Z.b / 2 - 0.2;
+  for (let i = 0; i < 3; i++) {
+    teil(new THREE.BoxGeometry(0.34, 0.03, 2.4), 0xf0f0ec, rx, 0.95 + i * 0.5, 1.6);
+    for (let j = 0; j < 4; j++) REGAL_FACH.push({x: Z.x + rx - 0.02, y: Z.y + 0.965 + i * 0.5, z: Z.z + 0.65 + j * 0.62, vorn: Z.z + 0.65 + j * 0.62});
+  }
+  for (const dz of [0.4, 2.8]) teil(new THREE.BoxGeometry(0.34, 1.1, 0.03), 0xf0f0ec, rx, 1.45, dz);
+  for (const dz of [1.0, 2.2]) { const spot = new THREE.PointLight(0xfff4e0, 0.6, 2.4, 1.6); spot.position.set(Z.x + rx - 0.1, Z.y + 2.25, Z.z + dz); scene.add(spot); teil(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10), 0x2a2a2e, rx - 0.1, 2.3, dz); }
+  kasten(Z.x + rx - 0.2, Z.x + Z.b / 2, Z.z + 0.4, Z.z + 2.8);
+}
+// Die Etiketten im Regal liegen quer (Regal an der Seitenwand)
+if (HEUTE) for (const f of REGAL_FACH) { f.ex = f.x - 0.13; f.ez = f.z + 0.14; f.dreh = -Math.PI / 2; }
+
+// ----- Der Fundzettel auf dem Schreibtisch -----
+const ZETTEL = {x: ZIMMER.x + 1.05, y: ZIMMER.y + 0.815, z: ZIMMER.z - 0.2};
+const zschauJahrArchiv = () => +(localStorage.getItem(ARCHIV.jahr) || 1891);
+const zettelDa = () => !GEINITZ && (HEUTE || Object.keys(STAND.vitrine).length >= ZEITREISE_AB || param.has("zettel"));
+{
+  const bild = leinwand(512, 320, (g, w, h) => {
+    if (HEUTE) {
+      g.fillStyle = "#e6d4a2"; g.fillRect(0, 0, w, h); g.strokeStyle = "#7a6a4a"; g.lineWidth = 3; g.strokeRect(10, 10, w - 20, h - 20);
+      g.fillStyle = "#4a3a28"; g.textAlign = "center"; g.font = "italic bold 46px Georgia, serif"; g.fillText("Laumontit auf Kalkspat", w / 2, 90);
+      g.font = "italic 34px Georgia, serif"; g.fillText("Plauenscher Grund, Bruch 3", w / 2, 160); g.fillText("Mai " + zschauJahrArchiv(), w / 2, 210);
+      g.font = "italic 38px Georgia, serif"; g.fillText("Samml. E. F. Zschau", w / 2, 270);
+    } else {
+      g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h); g.strokeStyle = "#9aa0aa"; g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16);
+      const feld = (name, wert, x, y, breite) => { g.fillStyle = "#8a8a94"; g.font = "bold 20px Arial"; g.fillText(name, x, y - 32); g.strokeStyle = "#c4c8d4"; g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + breite, y + 8); g.stroke(); g.fillStyle = "#4a4a52"; g.font = 'italic 30px "Segoe Print", "Comic Sans MS", cursive'; g.fillText(wert, x + 2, y, breite - 4); };
+      feld("MINERAL", "Laumontit auf Calcit", 24, 76, 464);
+      feld("FUNDORT", "Pl. Grund, Bruch 3 (Kletterpark)", 24, 162, 464);
+      feld("FUNDDATUM", "4.5.2026", 24, 262, 200); feld("LEG.", "J. Ramm", 250, 262, 230);
+    }
+  });
+  const zettel = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.125), new THREE.MeshLambertMaterial({map: bild}));
+  zettel.rotation.set(-Math.PI / 2, 0, 0.35); zettel.position.set(ZETTEL.x, ZETTEL.y + 0.003, ZETTEL.z); scene.add(zettel);
+  const funkeln = new THREE.Sprite(GLITZER_MAT.clone()); funkeln.scale.setScalar(0.12); funkeln.position.set(ZETTEL.x + 0.06, ZETTEL.y + 0.05, ZETTEL.z - 0.03); scene.add(funkeln);
+  ZETTEL.modell = zettel; ZETTEL.funkeln = funkeln; ZETTEL.bild = bild;
+  INTERAKTIONEN.push({...ZETTEL, y: ZETTEL.y + 0.1, r: 2.4, winkel: 0.35, text: HEUTE ? "Zschaus alten Fundzettel ansehen" : "Ein seltsamer Fundzettel …", wann: () => DRINNEN.raum === "zuhause" && zettelDa() && !BLICK.an, aktion: zeigeZettel});
+}
+function zettelSchritt() {
+  const da = zettelDa();
+  ZETTEL.modell.visible = da; ZETTEL.funkeln.visible = da;
+  if (da) ZETTEL.funkeln.material.opacity = 0.4 + 0.6 * Math.abs(Math.sin(performance.now() / 400));
+}
+/// Der Zettel groß, mit Knopf für die Reise
+function zeigeZettel() {
+  let p = $("zettelPanel");
+  if (!p) {
+    p = document.createElement("div"); p.className = "panel"; p.id = "zettelPanel"; p.hidden = true;
+    p.innerHTML = '<div class="karte"><h2 id="zettelTitel"></h2><canvas id="zettelBild" width="512" height="320" style="width:100%;max-width:460px;display:block;margin:8px auto;transform:rotate(-2deg);box-shadow:0 4px 14px rgba(0,0,0,.5)"></canvas><p id="zettelText"></p><button id="zettelReise"></button> <button class="leise" id="zettelZu">Liegen lassen</button></div>';
+    document.body.append(p); PANELE.push("zettelPanel");
+    $("zettelZu").onclick = schliesse;
+    $("zettelReise").onclick = () => { schliesse(); starteZeitreise(); };
+  }
+  $("zettelBild").getContext("2d").drawImage(ZETTEL.bild.image, 0, 0);
+  $("zettelTitel").textContent = HEUTE ? "Zschaus alter Fundzettel" : "Ein seltsamer Fundzettel";
+  $("zettelText").textContent = HEUTE
+    ? `Ein vergilbter Zettel aus der Sammlung Ernst Fürchtegott Zschau, Mai ${zschauJahrArchiv()} – du hast ihn in einem Antiquariat gefunden. Wenn du ihn lange ansiehst, riecht es plötzlich nach Lampenöl und Steinstaub …`
+    : `Zwischen deinen Etiketten liegt eines, das du nie geschrieben hast: glattes, blendend weißes Papier mit vorgedruckten Zeilen, sauber mit Bleistift ausgefüllt. Gesammelt hat das Stück „J. Ramm“ – wer soll das sein? Datiert ist es auf den 4.5.2026, und deinen Bruch 3 nennt es einen „Kletterpark“. Wer es lange ansieht, dem wird schwindlig …`;
+  $("zettelReise").textContent = HEUTE ? `Zurück ins Jahr ${zschauJahrArchiv()}` : "In die Gegenwart reisen";
+  oeffne("zettelPanel");
+}
+
+// ----- Die Reise: Jahre zählen hoch (oder herunter), dann lädt die andere Zeit mit ihrem eigenen Spielstand -----
+function starteZeitreise() {
+  const von = jetzt().getFullYear(), bis = HEUTE ? zschauJahrArchiv() : 2026, schritt = von < bis ? 1 : -1;
+  if (!HEUTE) { STAND.minuten = ZEIT.minuten; speichere(); sichereArchiv(); } else { STAND.minuten = ZEIT.minuten; speichere(); }
+  pausiert = true;
+  const huelle = document.createElement("div");
+  huelle.style.cssText = "position:fixed;inset:0;background:rgba(20,16,12,.95);color:#f4e4b8;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:99;font-family:Georgia,serif;text-align:center;padding:16px";
+  huelle.innerHTML = '<div id="reiseJahr" style="font-size:80px;font-weight:bold"></div><div id="reiseText" style="font-size:19px;margin-top:14px;max-width:600px;min-height:3em"></div>';
+  document.body.append(huelle);
+  const textZu = (j) => !HEUTE
+    ? (j < 1909 ? "Zschau wandert fast Tag für Tag in die Brüche des Grundes." : j < 1922 ? "Bindrich beschreibt die schwarzen Quarze, im Ratssteinbruch öffnen sich die Kristallkeller – und werden abgebaut." : j <= 1934 ? "Süß und Fischer beschreiben die Brüche des Grundes in der Isis." : j < 1990 ? "Ein Bruch nach dem anderen geht ein, Hangschutt rutscht von den Wänden, manche Brüche werden verfüllt." : j < 2026 ? "Birken, Gebüsch und Wald holen sich die Wände zurück." : "Juliane Ramm macht sich auf die Suche nach Zschaus Mineralien.")
+    : (j > 1990 ? "Zschaus alter Fundzettel riecht nach Lampenöl und Steinstaub …" : j > 1934 ? "Der Schutt rutscht zurück, die Wände werden wieder kahl, die Brüche erwachen." : j > 1909 ? "Die Kristallkeller schließen sich wieder im Fels …" : "Ernst Fürchtegott Zschau, Mineraliensammler in Dresden-Plauen.");
+  let j = von;
+  const tick = setInterval(() => {
+    $("reiseJahr").textContent = j; $("reiseText").textContent = textZu(j);
+    if (j === bis) { clearInterval(tick); setTimeout(reiseAn, 1500); return; }
+    j += schritt * Math.max(1, Math.round(Math.abs(bis - j) / 25));
+    if ((schritt > 0 && j > bis) || (schritt < 0 && j < bis)) j = bis;
+  }, 70);
+}
+function reiseAn() {
+  // Am Ziel wartet eine Meldung (sie erscheint nach „Los“)
+  const ziel = HEUTE ? "plauenscher-grund-3d" : "plauenscher-grund-3d-heute";
+  try {
+    const st = JSON.parse(localStorage.getItem(ziel) || "{}");
+    st.naechsteMeldung = HEUTE ? `Lampenöl und Steinstaub … Du bist wieder im Mai ${zschauJahrArchiv()}, in Dresden-Plauen. Der seltsame weiße Zettel liegt auf dem Schreibtisch.` : "Mai 2026. Juliane Ramm, Sammlerin nahe Dölzschen, hält einen vergilbten Fundzettel aus Zschaus Sammlung in der Hand. Im Senckenbergmuseum liegt seine Sammlung, und auf der Börse tauchen Stufen mit seinen Etiketten auf …";
+    localStorage.setItem(ziel, JSON.stringify(st));
+    localStorage.setItem(ZEIT_WAHL, HEUTE ? "damals" : "heute");
+  } catch (e) { /* ohne Speicher keine Reise */ }
+  if (location.search) location.search = ""; else location.reload();
+}
+
+// ----- Heute im Museum: Zschaus (und Bindrichs) Sammlung in den Vitrinen, mit Originaletikett -----
+if (HEUTE) {
+  const zs = leseArchiv(ARCHIV.sammlung, []).filter(s => MINERALE[s.m]).sort((a, b) => b.q - a.q || MINERALE[b.m].wert - MINERALE[a.m].wert);
+  const titel = zs.some(s => s.finder === "J. Bindrich") ? "Sammlung E. F. Zschau / J. Bindrich" : "Sammlung E. F. Zschau";
+  zs.slice(0, 8).forEach((s, n) => {
+    const i = Math.floor(n / 2), k = n % 2, x = museum.x - 4.5 + i * 3 - 0.4 + k * 0.8, z = museum.z - 2, st = stufe3D(Object.assign({id: 95000 + n}, s));
+    st.scale.setScalar(1.6); st.position.set(x, 0.92, z); scene.add(st);
+    etikettVor(s, x, 0.905, z + 0.33, 0.2);
+    INTERAKTIONEN.push({x, y: 1.1, z, r: 2.6, winkel: 0.2, text: `${titel}: ${stufenTitel(s)}`, wann: () => DRINNEN.raum === "museum" && !BLICK.an, aktion: () => {
+      st.visible = false;
+      betrachte(Object.assign({id: 95000 + n}, s), {zusatz: `Die Kustodin legt dir das Stück vorsichtig in die Hand. ${etikettText(s)}`, zurueck: () => { st.visible = true; }});
+    }});
+  });
+
+  // Tafel an der Rückwand
+  if (zs.length) {
+    const tafel = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.9), new THREE.MeshBasicMaterial({map: leinwand(512, 144, (g, w, h) => { g.fillStyle = "#2a3a4a"; g.fillRect(0, 0, w, h); g.fillStyle = "#f0ece0"; g.textAlign = "center"; g.font = "bold 34px Georgia, serif"; g.fillText(titel, w / 2, 58); g.font = "24px Georgia, serif"; g.fillText(`${zs.length} Stufen aus dem Plauenschen Grund, gesammelt bis ${zschauJahrArchiv()}`, w / 2, 104, w - 30); })}));
+    tafel.position.set(museum.x, 2.4, museum.z - museum.t / 2 + 0.03); scene.add(tafel);
+  }
+}
+
+
+// ===================== Hanns Bruno Geinitz (1814–1900): Versteinerungen aus dem Pläner =====================
+// Zschau und Bindrich sammeln nur Minerale. Die Versteinerungen, die in R und F mit dem Pläner herunterkommen, kauft
+// Professor Geinitz: bis 1894 als Direktor im Museum, bis 1899 am Isis-Abend (Ehrenpräsident der Isis, gestorben Januar 1900); danach nimmt der
+// Kustos sie für die Sammlung Geinitz an. Heute liegt diese Sammlung im Senckenbergmuseum, Juliane sammelt alles.
+
+const GEINITZ_BIS = 1899, GEINITZ_MUSEUM_BIS = 1894;   // geb. 16.10.1814, Ruhestand 1894, gest. 28.1.1900
+STAND.geinitz = STAND.geinitz || [];
+const geinitzImMuseum = () => !HEUTE && !GEINITZ && jetzt().getFullYear() <= GEINITZ_MUSEUM_BIS;
+const geinitzBeiIsis = () => !HEUTE && !GEINITZ && jetzt().getFullYear() <= GEINITZ_BIS;
+const fossilPreis = (s) => Math.max(1, Math.round(MINERALE[s.m].wert * Q_FAKTOR[s.q] * 0.9 * (s.schmutzig ? 0.8 : 1)));
+
+/// Alle Versteinerungen aus Rucksack und Kiste verkaufen (außer denen, die ein offener Museumsauftrag sucht)
+function verkaufeFossilien(wer, still = false) {
+  const gesucht = (s) => (STAND.auftraege || []).some(a => a.m === s.m && a.bruch === s.bruch && s.q >= a.minQ);
+  const fossilien = STAND.rucksack.concat(STAND.kiste).filter(s => MINERALE[s.m].fossil && !gesucht(s));
+  if (!fossilien.length) {
+    if (!still) meldung(`${wer}: „Haben Sie Versteinerungen aus dem Pläner, ${anrede()}? Oben im Ratssteinbruch und im Forsthausbruch liegt er auf dem Syenit – Haizähne, Muscheln, Seeigelstacheln, alles aus dem Kreidemeer.“`, 7);
+    return false;
+  }
+
+  // Bezahlen und für die Sammlung Geinitz verbuchen (die taucht heute im Museum wieder auf)
+  let summe = 0;
+  const fehlten = BELEG_ARTEN.filter(m => !belegStuecke()[m]), neu = [];
+  for (const s of fossilien) { const luecke = fehlten.includes(s.m) && !neu.includes(s.m); if (luecke) neu.push(s.m); summe += fossilPreis(s) * (luecke ? 2 : 1); STAND.geinitz.push(archivStufe(s, {id: "geinitz-" + STAND.naechsteId++, finder: sammlerVon(s), geinitz: true})); }
+  STAND.rucksack = STAND.rucksack.filter(s => !fossilien.includes(s)); STAND.kiste = STAND.kiste.filter(s => !fossilien.includes(s));
+  STAND.geld = Math.round((STAND.geld + summe) * 100) / 100;
+  speichere(); zeigeHudRucksack(); aktualisiereAnzeigen3D();
+  meldung(`${wer} nimmt ${fossilien.length === 1 ? "die Versteinerung" : fossilien.length + " Versteinerungen"} (${fossilien.map(s => MINERALE[s.m].name).join(", ")}) für ${komma(summe, 2)} ${WAEHRUNG_KURZ}${wer.startsWith("Professor") ? ": „Vortrefflich! Das kommt in meine Sammlung.“" : " – „für die Sammlung Geinitz“."}${neu.length ? ` ${neu.map(m => MINERALE[m].name).join(", ")} fehlte noch in der Belegsammlung – dafür gibt es das Doppelte!` : ""}`, 9);
+  return true;
+}
+
+// ----- Geinitz im Museum (bis 1894) und am Stammtisch der Isis (bis 1900) -----
+const geinitzFigur = () => figur({weste: 0x1e1e24, hose: 0x22222a, muetze: 0x1a1a1e, bart: 0xe8e4dc, meister: true});
+const GEINITZ_FIGUR = {};
+if (!HEUTE) {
+  // Museum: am Fenster links, bei den Pläner-Versteinerungen
+  const m = geinitzFigur(); m.boden = 0; m.g.position.set(museum.x - 5.2, 0, museum.z + 1.2); m.g.rotation.y = Math.PI / 2; scene.add(m.g); pose(m, "stehen", 0);
+  GEINITZ_FIGUR.museum = m;
+  INTERAKTIONEN.push({x: museum.x - 5.2, y: 1.5, z: museum.z + 1.2, r: 3.2, winkel: 0.5, text: "Professor Geinitz: Versteinerungen anbieten", wann: () => DRINNEN.raum === "museum" && geinitzImMuseum(), aktion: () => verkaufeFossilien("Professor Geinitz")});
+
+  // Felsenkeller: am Kopfende des Stammtischs, als Ehrenpräsident der Isis
+  const f = geinitzFigur(), fx = felsenkeller.x + 2.6, fz = felsenkeller.z - 1.2; f.boden = 0.05; f.g.position.set(fx, 0, fz); f.g.rotation.y = -Math.PI / 2; scene.add(f.g); pose(f, "sitzen", 0);
+  GEINITZ_FIGUR.isis = f;
+  INTERAKTIONEN.push({x: fx, y: 1.2, z: fz, r: 2.8, winkel: 0.45, text: "Professor Geinitz (Ehrenpräsident der Isis): Versteinerungen anbieten", wann: () => DRINNEN.raum === "felsenkeller" && isisDa() && geinitzBeiIsis(), aktion: () => verkaufeFossilien("Professor Geinitz")});
+}
+function geinitzSchritt() {
+  geinitzSaisonSchritt(); geinitzHinweisSchritt();
+  if (HEUTE) return;
+  GEINITZ_FIGUR.museum.g.visible = geinitzImMuseum();
+  GEINITZ_FIGUR.isis.g.visible = geinitzBeiIsis() && isisDa();
+}
+
+// ===================== Prolog 1871: Geinitz sammelt selbst =====================
+// Fünf Saisons (1871–1875): Versteinerungen aus den Plänerbrocken in R und F (siehe sammelMinerale) und aus der Mergeltasche am Hohen Stein,
+// einer ausgekolkten Höhlung der alten Brandungsklippe, mit Mergel gefüllt. Die Funde kommen ins Museum (die Museumsvitrinen
+// sind 1871 seine Vitrine). Danach geht es weiter zu Zschau 1891; dort und heute liegt die Sammlung Geinitz im Museum.
+
+// ----- Die Belegsammlung Pläner: ein Schrank an der linken Museumswand, ein Fach je Art -----
+// 1871–1875 füllt Geinitz sie selbst (bessere Stücke ersetzen schlechtere, wie bei den Mineralien), ab 1891 bleibt sie als
+// Bestand stehen und Zschau oder Bindrich können die Lücken füllen, indem sie Geinitz fehlende Arten verkaufen; heute im Senckenberg.
+const BELEG_ARTEN = [...new Set(["R", "F"].flatMap(id => BRUECHE.find(b => b.id === id).fossil || []))].filter(m => MINERALE[m]);
+const NUR_F = BELEG_ARTEN.filter(m => !FOSSILIEN_R.includes(m));
+/// Je Art das beste Stück der Sammlung Geinitz
+function belegStuecke() {
+  const liste = GEINITZ ? Object.values(STAND.vitrine) : leseArchiv(ARCHIV.geinitzEigen, []).concat(HEUTE ? leseArchiv(ARCHIV.geinitz, []) : STAND.geinitz || []);
+  const beste = {};
+  for (const s of liste) if (MINERALE[s.m] && BELEG_ARTEN.includes(s.m) && (!beste[s.m] || s.q > beste[s.m].q)) beste[s.m] = s;
+  return beste;
+}
+const belegArten = () => Object.keys(belegStuecke());
+/// Was fehlt noch, und wo kommt es vor?
+function belegFehltText() {
+  const da = belegStuecke(), fehlt = BELEG_ARTEN.filter(m => !da[m]);
+  if (!fehlt.length) return `Die Belegsammlung ist vollständig – alle ${BELEG_ARTEN.length} Arten!`;
+  const name = (m) => MINERALE[m].name, r = fehlt.filter(m => !NUR_F.includes(m)), f = fehlt.filter(m => NUR_F.includes(m));
+  const teile = [];
+  if (r.length) teile.push(`aus dem Unteren Forsthausbruch und vom Hohen Stein ${r.slice(0, 6).map(name).join(", ")}${r.length > 6 ? ` und ${r.length - 6} weitere` : ""}`);
+  if (f.length) teile.push(`nur im Oberen Forsthausbruch ${f.map(name).join(", ")}`);
+  return `Für die Belegsammlung fehlen noch ${fehlt.length} von ${BELEG_ARTEN.length} Arten: ${teile.join("; ")}.`;
+}
+const LUECKE_BILDER = {};
+function lueckenTextur(m) {
+  return LUECKE_BILDER[m] || (LUECKE_BILDER[m] = leinwand(256, 144, (g, w, h) => { g.fillStyle = "#e8e2d4"; g.fillRect(0, 0, w, h); g.strokeStyle = "#a89a80"; g.setLineDash([8, 6]); g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = "#8a8070"; g.textAlign = "center"; g.font = "italic 24px Georgia, serif"; g.fillText(MINERALE[m].name, w / 2, 64, w - 24); g.font = "20px Georgia, serif"; g.fillText("– fehlt –", w / 2, 104); }));
+}
+// Schrank und Tafel
+const BELEG_SCHRANK = {x: museum.x - 6.7, z0: museum.z - 3.6, schritt: 0.8};
+{
+  const holz = figurMat(0x4a3826), glas = new THREE.MeshPhongMaterial({color: 0xe8f4ff, transparent: true, opacity: 0.14, shininess: 90});
+  const sockel = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.3, 8.2), holz); sockel.position.set(BELEG_SCHRANK.x, 0.15, museum.z); scene.add(sockel);
+  for (let i = 0; i < 3; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 8.1), glas); b.position.set(BELEG_SCHRANK.x, 0.32 + i * 0.36, museum.z); scene.add(b); }
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 1.0), glas); front.rotation.y = Math.PI / 2; front.position.set(BELEG_SCHRANK.x + 0.28, 0.8, museum.z); scene.add(front);
+  const deckel = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.05, 8.24), holz); deckel.position.set(BELEG_SCHRANK.x, 1.32, museum.z); scene.add(deckel);
+  kasten(museum.x - 7, museum.x - 6.35, museum.z - 4.15, museum.z + 4.15);
+  BELEG_SCHRANK.tafelBild = leinwand(1024, 160, () => {});
+  const tafel = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.66), new THREE.MeshBasicMaterial({map: BELEG_SCHRANK.tafelBild}));
+  tafel.rotation.y = Math.PI / 2; tafel.position.set(museum.x - 6.97, 3.05, museum.z); scene.add(tafel);
+}
+let museumBilder = [], belegVollGemeldet = false;
+function aktualisiereMuseum3D() {
+  for (const m of museumBilder) scene.remove(m);
+  museumBilder = [];
+  for (let i = INTERAKTIONEN.length - 1; i >= 0; i--) if (INTERAKTIONEN[i].museumStufe) INTERAKTIONEN.splice(i, 1);
+  const da = belegStuecke();
+
+  // Ein Fach je Art; leere Fächer zeigen die Lücke
+  BELEG_ARTEN.forEach((m, i) => {
+    const x = BELEG_SCHRANK.x, y = 0.33 + Math.floor(i / 10) * 0.36, z = BELEG_SCHRANK.z0 + (i % 10) * BELEG_SCHRANK.schritt, s = da[m];
+    if (!s) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1125), new THREE.MeshLambertMaterial({map: lueckenTextur(m)})); l.rotation.set(-1.05, Math.PI / 2, 0, "YXZ"); l.position.set(x + 0.08, y + 0.03, z); scene.add(l); museumBilder.push(l); return; }
+    const stueck = Object.assign({id: 97000 + i}, s), st = stufe3D(stueck);
+    st.scale.setScalar(1.15); st.position.set(x - 0.04, y + 0.01, z); st.rotation.y = Math.PI / 2; scene.add(st); museumBilder.push(st);
+    museumBilder.push(etikettVor(s, x + 0.16, y + 0.01, z, 0.15, Math.PI / 2));
+    INTERAKTIONEN.push({museumStufe: s, x, y: y + 0.1, z, r: 2.2, winkel: 0.16, text: `Belegsammlung Pläner: ${stufenTitel(s)}`, wann: () => DRINNEN.raum === "museum" && !BLICK.an, aktion: () => {
+      st.visible = false;
+      betrachte(stueck, {zusatz: etikettText(s), zurueck: () => { st.visible = true; }});
+    }});
+  });
+
+  // Tafel: Stand der Belegsammlung
+  const zahl = Object.keys(da).length, c = BELEG_SCHRANK.tafelBild.image.getContext("2d");
+  c.fillStyle = "#2a3a4a"; c.fillRect(0, 0, 1024, 160); c.fillStyle = "#f0ece0"; c.textAlign = "center";
+  c.font = "bold 56px Georgia, serif"; c.fillText(HEUTE ? "Sammlung H. B. Geinitz: Pläner" : "Belegsammlung Pläner · H. B. Geinitz", 512, 70, 990);
+  c.font = "40px Georgia, serif"; c.fillText(`${zahl} von ${BELEG_ARTEN.length} Arten aus dem Plauenschen Grund`, 512, 130, 990);
+  BELEG_SCHRANK.tafelBild.needsUpdate = true;
+
+  // Vollständig: Glückwunsch und Angebot, den Prolog abzuschließen
+  if (GEINITZ && zahl === BELEG_ARTEN.length && !STAND.belegVoll && !belegVollGemeldet) { belegVollGemeldet = true; STAND.belegVoll = true; speichere(); setTimeout(zeigeBelegVoll, 600); }
+}
+function zeigeBelegVoll() {
+  zeigeSaisonPanel();
+  $("saisonPanel").querySelector("h2").textContent = "Die Belegsammlung ist vollständig!";
+  $("saisonText").textContent = `Alle ${BELEG_ARTEN.length} Arten aus dem Pläner des Plauenschen Grundes liegen mit Etikett im Museum. Du kannst den Prolog jetzt abschließen und zu Zschau 1891 weitergehen – oder bleiben und bessere Stücke suchen.`;
+  const k = $("saisonKnoepfe"); k.innerHTML = "";
+  const b1 = document.createElement("button"); b1.textContent = "Prolog abschließen – weiter zu Zschau"; b1.onclick = () => springeZuJahr(HIST_ENDE + 1);
+  const b2 = document.createElement("button"); b2.className = "leise"; b2.textContent = "Bleiben und bessere Stücke suchen"; b2.onclick = schliesse;
+  k.append(b1, " ", b2);
+}
+aktualisiereMuseum3D();
+
+// ----- Hinweis, wenn es sich kaum noch lohnt (Geinitz) -----
+let hinweisZaehler = 0;
+function geinitzHinweisSchritt() {
+  if (!GEINITZ || DRINNEN.an || ++hinweisZaehler % 300) return;
+  const tag = tagNummer();
+  if (STAND.hinweisTag === tag || ((STAND.mergel || {})[tag] || 0) < 4) return;
+  if (BLOECKE.some(b => (b.q.b.id === "R" || b.q.b.id === "F") && b.fund && !b.weg)) return;
+  STAND.hinweisTag = tag; speichere();
+  meldung("In R und F ist für diese Saison nicht mehr viel zu holen, und die Mergeltasche ist für heute ausgekratzt. Der Wandkalender zu Hause bringt dich ins nächste Jahr.", 8);
+}
+
+// ----- Die Mergeltasche am Hohen Stein -----
+{
+  const hs = GEBAEUDE.find(g => g.name === "Hoher Stein"), k = hs.kante, x = k.x - k.ux * 11, z = k.z - k.uz * 11, y = hoehe(x, z);
+  const mergel = new THREE.MeshLambertMaterial({color: 0x8a8068, map: FELS_KORN});
+  const tasche = new THREE.Mesh(new THREE.SphereGeometry(1.6, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mergel);
+  tasche.scale.set(1.3, 0.9, 0.8); tasche.position.set(x, y - 0.2, z); tasche.rotation.y = Math.atan2(k.ux, k.uz); scene.add(tasche);
+  for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(brocken(0.15 + streu(i) * 0.15, 0.1, 0.15), mergel); b.position.set(x - k.ux * (1.6 + streu(i * 3) * 1.2) + k.uz * (streu(i * 7) - 0.5) * 2.4, y + 0.02, z - k.uz * (1.6 + streu(i * 3) * 1.2) - k.ux * (streu(i * 7) - 0.5) * 2.4); scene.add(b); }
+  STAND.mergel = STAND.mergel || {};
+  INTERAKTIONEN.push({x, y: y + 0.6, z, r: 3.4, winkel: 0.6, text: "Mergeltasche: vorsichtig Versteinerungen herauskratzen", wann: () => GEINITZ && !DRINNEN.an && !BLICK.an, aktion: () => {
+    const tag = tagNummer();
+    if ((STAND.mergel[tag] || 0) >= 4) { meldung("Für heute ist die Mergeltasche ausgekratzt. Morgen bröckelt bestimmt wieder etwas nach.", 4); return; }
+    if (!verbraucheKraft(true)) { meldung(`Du bist zu müde zum Kratzen. Iss eine ${BROT} (B).`, 4); return; }
+    STAND.mergel[tag] = (STAND.mergel[tag] || 0) + 1; ZEIT.minuten += 20;
+    const r = Math.random, liste = FOSSILIEN_R.filter(m => MINERALE[m]);
+    if (r() < 0.25) { speichere(); meldung("Nur Mergel und Syenitgrus – nichts Bestimmbares.", 3); return; }
+    const s = {id: STAND.naechsteId++, m: liste[Math.floor(r() * liste.length)], q: zufallsQualitaet(r, 0.05), bruch: "HS", art: "fossil", schmutzig: true, herkunft: "selbst", datum: datumKurz()};
+    speichere(); betrachte(s, {neu: true, zusatz: "Aus der Mergeltasche am Hohen Stein: Hier brandete das Kreidemeer gegen die Syenitklippe, in der Auskolkung hat sich der Mergel mit den Schalen gesammelt."});
+  }});
+}
+
+// ----- Saisonende 1871: zwanzig Jahre weiter, zu Zschau -----
+let geinitzUebergang = false;
+function geinitzSaisonSchritt() {
+  if (!GEINITZ || geinitzUebergang || TEST || tagNummer() < (HIST_ENDE - ZEIT.start.getFullYear() + 1) * SAISON_TAGE) return;
+  geinitzUebergang = true;
+  geinitzWeiter();
+}
+function geinitzWeiter() {
+  STAND.minuten = ZEIT.minuten; speichere();
+  pausiert = true;
+  const anzahl = belegArten().length, von = jetzt().getFullYear();
+  const huelle = document.createElement("div");
+  huelle.style.cssText = "position:fixed;inset:0;background:rgba(20,16,12,.95);color:#f4e4b8;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:99;font-family:Georgia,serif;text-align:center;padding:16px";
+  huelle.innerHTML = '<div id="reiseJahr" style="font-size:80px;font-weight:bold"></div><div id="reiseText" style="font-size:19px;margin-top:14px;max-width:620px;min-height:3em"></div>';
+  document.body.append(huelle);
+  const text = (j) => j === von ? `Die Sammelzeit für das „Elbthalgebirge“ ist vorbei. Die Belegsammlung im Museum: ${anzahl} von ${BELEG_ARTEN.length} Arten.${anzahl < BELEG_ARTEN.length ? " Die Lücken bleiben – vielleicht bringt sie ja später jemand." : ""}` : j < 1876 ? "„Das Elbthalgebirge in Sachsen“ erscheint (1871–1875)." : j < 1890 ? "Die Brüche fressen sich tiefer in den Hang. Der Oberlehrer Zschau sammelt Minerale – fast Tag für Tag im Grund." : "Mai 1891: Ernst Fürchtegott Zschau macht sich auf in den Plauenschen Grund.";
+  let j = von, warte = 22;
+  const tick = setInterval(() => {
+    if (j === von && warte-- > 0) { $("reiseJahr").textContent = j; $("reiseText").textContent = text(j); return; }
+    $("reiseJahr").textContent = j; $("reiseText").textContent = text(j);
+    if (j >= 1891) {
+      clearInterval(tick);
+      setTimeout(() => {
+        try {
+          const st = JSON.parse(localStorage.getItem("plauenscher-grund-3d") || "{}");
+          st.naechsteMeldung = "Mai 1891. Du bist Ernst Fürchtegott Zschau, Mineraliensammler in Dresden-Plauen. Im Museum im Zwinger liegt die Sammlung von Professor Geinitz – Versteinerungen aus dem Pläner. Er kauft dir gern welche ab, wenn du in R oder F welche findest.";
+          localStorage.setItem("plauenscher-grund-3d", JSON.stringify(st)); localStorage.setItem(ZEIT_WAHL, "damals");
+        } catch (e) { /* ohne Speicher */ }
+        if (location.search) location.search = ""; else location.reload();
+      }, 1800);
+      return;
+    }
+    j++;
+  }, 160);
+}
+
+// ===================== Wandkalender zu Hause: Saison vorzeitig beenden =====================
+// Eine Saison dauert gut 80 Minuten Spielzeit; wer weiter will (etwa von Bindrichs Quarzkluft 1911 zu den Kristallkellern 1921),
+// beendet sie hier. Der Winter vergeht, dann geht es im Mai weiter (Saisonwechsel wie sonst, mit Neuladen der Welt).
+{
+  const Z = ZIMMER, bild = leinwand(256, 320, (g, w, h) => {
+    g.fillStyle = "#f4efe2"; g.fillRect(0, 0, w, h); g.fillStyle = "#8a2a20"; g.fillRect(0, 0, w, 70);
+    g.fillStyle = "#fff"; g.font = "bold 44px Georgia, serif"; g.textAlign = "center"; g.fillText("Mai", w / 2, 52);
+    g.fillStyle = "#3a3a3a"; g.font = "22px Georgia, serif";
+    for (let i = 0; i < 31; i++) g.fillText(String(i + 1), 30 + (i % 7) * 33, 110 + Math.floor(i / 7) * 42);
+  });
+  const kalender = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.5), new THREE.MeshLambertMaterial({map: bild}));
+  kalender.position.set(Z.x + 1.2, Z.y + 1.6, Z.z + Z.t / 2 - 0.03); kalender.rotation.y = Math.PI; scene.add(kalender);
+  INTERAKTIONEN.push({x: Z.x + 1.2, y: Z.y + 1.6, z: Z.z + Z.t / 2 - 0.1, r: 2.6, winkel: 0.4, text: "Wandkalender: Saison beenden", wann: () => DRINNEN.raum === "zuhause" && !BLICK.an, aktion: zeigeSaisonPanel});
+}
+function zeigeSaisonPanel() {
+  let p = $("saisonPanel");
+  if (!p) {
+    p = document.createElement("div"); p.className = "panel"; p.id = "saisonPanel"; p.hidden = true;
+    p.innerHTML = '<div class="karte"><h2>Saison beenden?</h2><p id="saisonText"></p><p id="saisonKnoepfe"></p></div>';
+    document.body.append(p); PANELE.push("saisonPanel");
+  }
+  const j = jetzt().getFullYear(), knoepfe = $("saisonKnoepfe"); knoepfe.innerHTML = "";
+  const knopf = (text, aktion, leise) => { const b = document.createElement("button"); b.textContent = text; if (leise) b.className = "leise"; b.onclick = aktion; knoepfe.append(b, " "); };
+  if (!HEUTE && !GEINITZ && j >= HIST_ENDE) $("saisonText").textContent = `${j} ist die letzte Saison von Bindrichs Zeit – weiter geht es nur mit dem Fundzettel in die Gegenwart.`;
+  else {
+    $("saisonText").textContent = GEINITZ && j >= HIST_ENDE ? `Die Saison ${j} und damit den Prolog abschließen? Die Belegsammlung (${belegArten().length} von ${BELEG_ARTEN.length} Arten) bleibt im Museum, dann geht es weiter zu Zschau 1891.` : `Die Saison ${j} jetzt abschließen? Über den Winter wachsen die Brüche weiter in den Hang; weiter geht es am 4. Mai ${j + 1}.`;
+    knopf(GEINITZ && j >= HIST_ENDE ? "Prolog abschließen – weiter zu Zschau" : `Weiter in den Mai ${j + 1}`, () => springeZuJahr(j + 1));
+    if (GEINITZ && j < HIST_ENDE) knopf("Prolog gleich abschließen – weiter zu Zschau", () => springeZuJahr(HIST_ENDE + 1), true);
+    if (!HEUTE && !GEINITZ && j >= 1911 && j < 1920) knopf("Gleich bis 1921 (Kristallkeller)", () => springeZuJahr(1921));
+  }
+  knopf("Abbrechen", schliesse, true);
+  oeffne("saisonPanel");
+}
+/// Spielzeit auf den Saisonbeginn eines späteren Jahres setzen; Saisonwechsel und Übergang laufen wie gewohnt
+function springeZuJahr(ziel) {
+  schliesse();
+  const start = ZEIT.start.getFullYear(), tag = Math.max(tagNummer() + 1, (Math.min(ziel, HIST_ENDE + (GEINITZ ? 1 : 0)) - start) * SAISON_TAGE);
+  ZEIT.minuten = tag * 1440;
+  if (GEINITZ && ziel > HIST_ENDE) { geinitzUebergang = true; geinitzWeiter(); return; }
+  STAND.minuten = ZEIT.minuten; speichere();
+}
+
+
+// ===================== Echte Durchblicke durch die Fenster (wie in der Garnison) =====================
+// Wohnung, Droop, Museum und Felsenkeller: Häuser und Räume haben dieselben Maße (Wand 0,25 m). Steht man draußen in der Nähe,
+// rechnet eine zweite Kamera den Blick vom Haus in den echten Raum um und malt ihn in PORTAL_BILD – die Erdgeschossfenster
+// zeigen genau das, was dahinter steht (Vitrine mit deinen Stufen, Droop am Regal, der Stammtisch). Drinnen umgekehrt:
+// In den Raumwänden sitzen Fenster an denselben Stellen, durch die man die Welt draußen sieht.
+
+{
+  const raeume = {zuhause: {x: ZIMMER.x, y: ZIMMER.y, z: ZIMMER.z}, laden: RAEUME.laden, museum: RAEUME.museum, felsenkeller: RAEUME.felsenkeller};
+  for (const [id, P] of Object.entries(PORTALE)) {
+    const R = raeume[id];
+    if (!R) continue;
+
+    // Haus- und Raumrahmen: Ursprung Mitte Fußboden, +z zeigt zur Tür
+    const haus = new THREE.Matrix4().makeTranslation(P.x, P.y, P.z).multiply(new THREE.Matrix4().makeRotationY(P.dreh));
+    const raum = new THREE.Matrix4().makeTranslation(R.x, R.y || 0, R.z);
+    P.zumRaum = raum.clone().multiply(haus.clone().invert());
+    P.zurWelt = P.zumRaum.clone().invert();
+    P.innenMat = portalMaterial();
+
+    // Gegenstücke der Erdgeschossfenster innen in der Raumwand
+    const rahmen = new THREE.MeshLambertMaterial({color: HEUTE && id === "zuhause" ? 0xf4f4f0 : 0xe8e0d0});
+    for (const f of P.fenster) {
+      const g = new THREE.Group(); g.position.set(R.x, R.y || 0, R.z); g.rotation.y = f.winkel; scene.add(g);
+      const glas = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.45), P.innenMat); glas.position.set(f.px, 1.9, f.abstand - 0.27); glas.rotation.y = Math.PI; g.add(glas);
+      for (const [b, h, y, x] of [[1.16, 0.08, 1.9 + 0.765, 0], [1.16, 0.08, 1.9 - 0.765, 0], [0.08, 1.6, 1.9, -0.54], [0.08, 1.6, 1.9, 0.54], [0.05, 1.45, 1.9, 0]]) {
+        const leiste = new THREE.Mesh(new THREE.BoxGeometry(b, h, 0.06), rahmen); leiste.position.set(f.px + x, y, f.abstand - 0.3); g.add(leiste);
+      }
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.22), rahmen); bank.position.set(f.px, 1.9 - 0.78, f.abstand - 0.38); g.add(bank);
+    }
+  }
+  // Das gemalte Fenster der Wohnung braucht es nicht mehr
+  if (PORTALE.zuhause) ZIMMER.fenster.visible = false;
+}
+
+// Vitrine und Ladenregal sollen auch von draußen bestückt sein
+aktualisiereVitrine3D();
+let portalLadenTag = -1;
+
+const PORTAL_KAMERA = new THREE.PerspectiveCamera(), PORTAL_GROESSE = new THREE.Vector2();
+/// Vor jedem Bild: den passenden Durchblick malen (nur einen, den nächsten)
+function portalSchritt() {
+  const alle = Object.values(PORTALE).filter(p => p.zumRaum);
+  for (const p of alle) { p.mat.uniforms.an.value = 0; p.innenMat.uniforms.an.value = 0; }
+
+  // Drinnen: Blick hinaus; draußen: das nächste Haus bis 70 m
+  let aktiv = null, hinein = true;
+  if (DRINNEN.an) { aktiv = PORTALE[DRINNEN.raum] || null; hinein = false; }
+  else {
+    let best = 70;
+    for (const p of alle) { const d = Math.hypot(camera.position.x - p.x, camera.position.z - p.z); if (d < best) { best = d; aktiv = p; } }
+  }
+  if (!aktiv || !aktiv.zumRaum) return;
+  if (aktiv === PORTALE.laden && portalLadenTag !== tagNummer()) { portalLadenTag = tagNummer(); zeigeLadenRegal(); }
+
+  // Zielgröße: halbe Bildschirmauflösung
+  renderer.getDrawingBufferSize(PORTAL_GROESSE);
+  const bw = Math.max(16, Math.round(PORTAL_GROESSE.x / 2)), bh = Math.max(16, Math.round(PORTAL_GROESSE.y / 2));
+  if (PORTAL_BILD.width !== bw || PORTAL_BILD.height !== bh) PORTAL_BILD.setSize(bw, bh);
+
+  // Zweite Kamera: Hauptkamera umgerechnet in den Raum (oder hinaus in die Welt)
+  camera.updateMatrixWorld();
+  const K = PORTAL_KAMERA;
+  new THREE.Matrix4().multiplyMatrices(hinein ? aktiv.zumRaum : aktiv.zurWelt, camera.matrixWorld).decompose(K.position, K.quaternion, K.scale);
+  K.fov = camera.fov; K.aspect = camera.aspect; K.near = camera.near; K.far = hinein ? 60 : camera.far; K.updateProjectionMatrix();
+
+  // Malen, ohne dass die Durchblick-Scheiben sich selbst zeigen
+  for (const p of alle) { p.mat.visible = false; p.innenMat.visible = false; }
+  renderer.setRenderTarget(PORTAL_BILD); renderer.render(scene, K); renderer.setRenderTarget(null);
+  for (const p of alle) { p.mat.visible = true; p.innenMat.visible = true; }
+  const ziel = hinein ? aktiv.mat : aktiv.innenMat;
+  ziel.uniforms.an.value = 1; ziel.uniforms.aufl.value.copy(PORTAL_GROESSE);
+}
+
+
 // ===================== Start =====================
 
 // Prüfhilfe (nur mit ?test): Startbild zu, wahlweise an einen Bruch oder zu einer Uhrzeit
 if (TEST) {
   $("start").hidden = true; pausiert = false;
   if (param.has("bruch")) { const q = BRUCH_ORTE.find(o => o.b.id === param.get("bruch")); if (q) { zschau.x = q.eingang.x; zschau.z = q.eingang.z; zschau.gier = Math.atan2(q.ux, q.uz) + Math.PI; } }
-  if (param.has("uhr")) ZEIT.minuten = (+param.get("uhr") - 6.5) * 60;
+  const tage = param.has("jahr") && !HEUTE ? Math.max(0, BAUJAHR - ZEIT.start.getFullYear()) * SAISON_TAGE : 0;
+  if (param.has("jahr") && !HEUTE) { ZEIT.minuten = tage * 1440; STAND.jahr = BAUJAHR; }
+  if (param.has("uhr")) ZEIT.minuten = tage * 1440 + (+param.get("uhr") - 6.5) * 60;
   zschau.y = bodenHoehe(zschau.x, zschau.z);
 }
 // Titel mit dem Spieljahr: Zschau sammelte im Grund von den 1850er Jahren bis 1908; das Spiel beginnt wie das 2D-Spiel 1891
@@ -3942,6 +4817,16 @@ $("startTitel").textContent = "Plauenscher Grund · " + jetzt().getFullYear();
 // Gegenwart oder Zschaus Zeit: der Knopf merkt sich die Wahl und lädt neu (die Welt sieht heute anders aus)
 $("losHeute").textContent = HEUTE ? "Zurück zu Zschau (1891)" : "Heute – als Juliane Ramm";
 $("losHeute").onclick = () => { localStorage.setItem(ZEIT_WAHL, HEUTE ? "damals" : "heute"); location.search = ""; location.reload(); };
+$("losGeinitz").hidden = GEINITZ;
+$("losGeinitz").onclick = () => { localStorage.setItem(ZEIT_WAHL, "geinitz"); if (location.search) location.search = ""; else location.reload(); };
+if (GEINITZ) {
+  $("losBindrich").hidden = true;
+  $("losHeute").textContent = "Weiter als Zschau (1891)";
+  $("losHeute").onclick = () => { localStorage.setItem(ZEIT_WAHL, "damals"); if (location.search) location.search = ""; else location.reload(); };
+  $("startUnter").textContent = "Prolog 1871: Du bist Hanns Bruno Geinitz (1814–1900), Professor am Polytechnikum und Direktor des Mineralogisch-Geologischen Museums im Zwinger. Für dein „Elbthalgebirge in Sachsen“ suchst du Versteinerungen aus dem Pläner – Minerale interessieren dich hier nicht.";
+  $("startKlein").textContent = "Fünf Sammelsaisons, 1871 bis 1875, je sieben Tage ab dem 4. Mai (der Wandkalender zu Hause kürzt ab). Ziel ist eine Belegsammlung: jede Versteinerungsart aus dem Pläner des Grundes – 30 Arten. Versteinerungen findest du in den Plänerbrocken im Unteren Forsthausbruch (dem späteren Ratssteinbruch) und im Oberen Forsthausbruch, dazu am Hohen Stein in der Mergeltasche der alten Brandungsklippe. Was du findest, legst du im Museum in die Vitrinen. Danach geht es weiter zu Ernst Fürchtegott Zschau, 1891.";
+  $("los").onclick = () => { schliesse(); meldung("4. Mai 1871. Hammer, Meißel und Zeitungspapier sind eingepackt – auf in den Plauenschen Grund. M zeigt die Karte.", 6); };
+}
 if (HEUTE) {
   $("losBindrich").hidden = true;
   $("startUnter").textContent = "Du bist Juliane Ramm, Sammlerin nahe Dölzschen. Die Steinbrüche des Plauenschen Grundes liegen seit Jahrzehnten still – zugewachsen, verfüllt, Betriebsgelände oder Klettergarten. Du suchst die Fundstellen von Zschau und Bindrich und dokumentierst, was heute noch zu finden ist.";

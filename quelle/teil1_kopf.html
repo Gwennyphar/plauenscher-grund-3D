@@ -85,7 +85,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--tinte
     <tr><td><kbd>L</kbd></td><td>Lampe an/aus (nachts)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
   </table>
-  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button>
+  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button> <button class="leise" id="losGeinitz">Prolog: Geinitz 1871</button>
 </div></div>
 <div class="panel" id="pause" hidden><div class="karte"><h2>Pause</h2><p class="klein">Rucksack, Vitrine, Kiste, Geld und Spielzeit bleiben im Browser gespeichert.</p><button id="weiter">Weiter</button> <button class="leise" id="neuesSpiel">Neues Spiel</button></div></div>
 <div class="panel" id="kartenPanel" hidden><div class="karte">
@@ -109,4 +109,6 @@ const param = new URLSearchParams(location.search);
 const TEST = param.has("test");
 // Gegenwart (Etappe 5): Juliane Ramm in den stillgelegten Brüchen von heute; gewählt im Startbild, gemerkt im Browser
 const ZEIT_WAHL = "plauenscher-grund-3d-zeit";
-const HEUTE = param.has("heute") || (!param.has("damals") && localStorage.getItem(ZEIT_WAHL) === "heute");
+const HEUTE = param.has("heute") || (!param.has("damals") && !param.has("geinitz") && localStorage.getItem(ZEIT_WAHL) === "heute");
+// Prolog 1871: Hanns Bruno Geinitz sammelt eine Saison lang Versteinerungen
+const GEINITZ = !HEUTE && !param.has("damals") && (param.has("geinitz") || localStorage.getItem(ZEIT_WAHL) === "geinitz");

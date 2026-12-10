@@ -40,6 +40,7 @@ function heutigeSammler() {
 }
 let sammlerTag = -1, sammlerHeute = [];
 function zerbrecheBlockStill(b) {
+  merkeZerklopft(b);
   b.weg = true; if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); const i = GLITZER.indexOf(b.glitzer); if (i >= 0) GLITZER.splice(i, 1); b.glitzer = null; }
   const m = new THREE.Matrix4(); m.makeScale(0, 0, 0); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
 }
@@ -111,7 +112,7 @@ function steinschlagSchritt(dt) {
       STAND.regenGeprueft = tag;
       for (const q of BRUCH_ORTE) {
         if (Math.random() > 0.45) continue;
-        const minerale = alleMinerale(q.b).filter(m => !MINERALE[m].fossil); if (!minerale.length) continue;
+        const minerale = sammelMinerale(q.b); if (!minerale.length) continue;
         const A = q.tiefe / 2 - WAND, S = q.breite / 2 - WAND, p = lokal(q, A - wandVor(q, 40) - 1.2, (Math.random() * 2 - 1) * (S - 5));
         const m = minerale[Math.floor(Math.random() * minerale.length)];
         const s = Object.assign({id: STAND.naechsteId++, m, q: Math.max(1, zufallsQualitaet(Math.random) - 1), bruch: q.b.id, art: "halde", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(m, q.b));
