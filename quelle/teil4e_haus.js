@@ -46,10 +46,11 @@ const VITRINE_FACH = [];
 
   // Fenster mit Tageslicht, Tür, Lampe
   const fenster = flaeche(1.4, 1.6, new THREE.MeshBasicMaterial({color: 0xcfe0f0}), -Z.b / 2 + 0.02, 1.8, -0.5, 0, Math.PI / 2);
-  for (const [b, h, y, zz] of [[0.08, 1.7, 1.8, -0.5], [1.5, 0.08, 1.8, -0.5]]) { const k = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, b === 0.08 ? 0.08 : b), dunkel); k.position.set(-Z.b / 2 + 0.05, y, zz); zimmer.add(k); }
+  const kreuze = [];
+  for (const [b, h, y, zz] of [[0.08, 1.7, 1.8, -0.5], [1.5, 0.08, 1.8, -0.5]]) { const k = new THREE.Mesh(new THREE.BoxGeometry(0.06, h, b === 0.08 ? 0.08 : b), dunkel); k.position.set(-Z.b / 2 + 0.05, y, zz); zimmer.add(k); kreuze.push(k); }
   const tuer = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.3, 0.08), dunkel); tuer.position.set(2.6, 1.15, Z.t / 2 - 0.05); zimmer.add(tuer);
   const licht = new THREE.PointLight(HEUTE ? 0xfff2e0 : 0xffd8a0, 2.2, 14, 1.4); licht.position.set(0, Z.h - 0.4, 0); zimmer.add(licht);
-  ZIMMER.fenster = fenster; ZIMMER.licht = licht;
+  ZIMMER.fenster = fenster; ZIMMER.fensterKreuz = kreuze; ZIMMER.licht = licht;
 
   // Vitrine an der Rückwand: Holzrahmen, vier Glasböden, Glasfront
   const vb = 2.6, vh = 2.1, vt = 0.5, vx = -1.2, vz = -Z.t / 2 + vt / 2 + 0.05;

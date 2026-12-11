@@ -145,7 +145,7 @@ function ortJetzt() {
   const q = bruchBereich(zschau.x, zschau.z);
   if (q && HEUTE) return {name: "Ehemals " + bruchName(q) + ` (${q.b.id})`, zusatz: textHeute(q)};
   if (q) return {name: bruchName(q) + ` (${q.b.id})`, zusatz: (q.b.aktiv ? "in Betrieb – Schicht Montag bis Sonnabend 7–16 Uhr" : "stillgelegt") + (bruchAlterName(q) ? " · " + bruchAlterName(q) : "")};
-  if (imTunnel(zschau.x, zschau.z)) return HEUTE ? {name: "Straßentunnel am Forsthaus", zusatz: "durch den Felssporn, wo früher die Albertbahn fuhr"} : {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
+  if (imTunnel(zschau.x, zschau.z)) return {name: "Straßentunnel am Forsthaus", zusatz: "durch den Felssporn über der Weißeritz"};
   const nah = BRUCH_ORTE.find(o => Math.hypot(o.eingang.x - zschau.x, o.eingang.z - zschau.z) < 22);
   if (nah) return {name: "Vor " + nah.b.name, zusatz: nah.b.lage};
   const g = GEBAEUDE.find(o => Math.hypot(o.x - zschau.x, o.z - zschau.z) < 32);

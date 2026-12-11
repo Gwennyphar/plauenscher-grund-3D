@@ -30,7 +30,7 @@
     }
   }
   // Das gemalte Fenster der Wohnung braucht es nicht mehr
-  if (PORTALE.zuhause) ZIMMER.fenster.visible = false;
+  if (PORTALE.zuhause) { ZIMMER.fenster.visible = false; for (const k of ZIMMER.fensterKreuz) k.visible = false; }
 }
 
 // Vitrine und Ladenregal sollen auch von draußen bestückt sein

@@ -58,12 +58,16 @@ Hat Zschau 20 Fächer seiner Vitrine belegt, liegt auf seinem Schreibtisch ein s
 
 ## Die Welt verändert sich mit den Jahren
 
-- **Vortrieb der Brüche:** Anfangs stehen die Felswände fast vorn an der Aue, mit jedem Jahr fressen sich die Brüche weiter in den Hang. Die Begerbrüche reichen am Ende bis an die Talkante, mit der Begerburg obendrauf.
-- **Straße und Bahn:** Die Straße durch den Grund gibt es ab 1809, die Albertbahn ab 1855. Der Bahntunnel am Forsthaus wird 1894/95 abgetragen, heute führt dort ein Straßentunnel durch den Fels.
+- **Vortrieb der Brüche:** Anfangs stehen die Felswände fast vorn an der Aue, mit jedem Jahr fressen sich die Brüche weiter in den Hang. Der Ratssteinbruch ist 1871 gut 40 m tief, 1891 knapp 60 m und 1921 an die 80 m. Die Begerbrüche reichen am Ende bis an die Talkante, mit der Begerburg obendrauf.
+- **Ufer und Straße:** Die Straße durch den Grund gibt es ab 1809, am rechten Ufer. Am linken Ufer reicht bis 1890 der Fels bis ans Wasser, und Ratssteinbruch, Begerbrüche und die anderen Brüche öffnen sich direkt zur Weißeritz; ab 1891 wandern Hangfuß und Brüche samt Rückwand mit jeder Saison weiter in den Hang (Ratssteinbruch: Rückwand 1891 70 m vom Fluss, 1921 116 m), bis die Öffnung 1921 am Rand der Aue liegt. Wo eine Mühle davorsteht, enden sie hinter ihr. Eine Bahn und den Straßentunnel durch den Felssporn am Forsthaus gibt es erst heute.
 - **Die Gegenwart:**
   - An den alten Wänden liegt meterhoher Hangschutt, Birken und Gebüsch holen sich die Brüche zurück.
   - Wo die Kristallkeller waren, ist der Fels abgebaut.
-- **Häuser:** Wohnung, Droop, Museum und Felsenkeller haben echte Fenster. Von außen sieht man in die Räume hinein, von innen hinaus.
+- **Häuser:** Wohnung, Droop, Museum und Felsenkeller haben im Erdgeschoss je ein echtes Fenster. Von außen sieht man in die Räume hinein, von innen hinaus.
+
+## Kristalle
+
+Die Stufen sind 3D-Modelle. Jeder Kristall wird wie die Kristallzeichnungen auf plauenschergrund.de aus Miller-Indizes und Gitterkonstanten berechnet: Orthoklas als Säule mit schiefen Endflächen, Laumontit als Leisten mit schräger Endfläche, Schwerspat als dünne Tafeln, Analcim als Ikositetraeder. Die Tracht richtet sich nach den Fundfotos: Laumontit dicht gedrängt und fast parallel, Natrolith und Epidot strahlig, Schwerspat als Rosette oder Stapel, Amethyst als Rasen. Varianten, Begleitminerale und die Qualität bestimmen Form, Anzahl und Größe.
 
 ## Steuerung
 

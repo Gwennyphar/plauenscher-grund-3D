@@ -206,11 +206,10 @@ function erzeugeKartenGrund(b, h) {
   c.fillStyle = "#8a7a6a"; c.fillRect(bgx - 5, bgy - 4, 10, 7); c.fillRect(bgx - 2, bgy - 10, 4, 6);
   c.strokeStyle = "#3a2a20"; c.lineWidth = 0.8; c.strokeRect(bgx - 5, bgy - 4, 10, 7); c.strokeRect(bgx - 2, bgy - 10, 4, 6);
 
-  // Strasse (gelb mit Randlinien) und Albertbahn (schwarz-weiss)
+  // Strasse (gelb mit Randlinien); die Bahn (schwarz-weiss) gibt es im Spiel nur heute
   const strasse = versetzt(-12, -10);
   linie(strasse, "#7a5a30", 6); linie(strasse, "#f0d68a", 3.6);
-  const bahn = versetzt(10, 12);
-  linie(bahn, "#2a2a2a", 4); linie(bahn, "#f4f0e4", 2, [7, 7]);
+  if (HEUTE) { const bahn = versetzt(10, 12); linie(bahn, "#2a2a2a", 4); linie(bahn, "#f4f0e4", 2, [7, 7]); }
 
   // Weisseritz mit Uferlinie
   linie(P, "#3a6a98", 10); linie(P, "#86bce0", 7);
@@ -218,7 +217,7 @@ function erzeugeKartenGrund(b, h) {
   // Schrift wie auf alten Karten
   c.fillStyle = "#2a5a7a"; c.font = "italic 15px Georgia, serif"; c.fillText("Weißeritz", P[3][0] + 14, P[3][1] + 30);
   c.fillStyle = "#3a3024"; c.font = "13px Georgia, serif"; c.fillText("← Potschappel", 14, h - 18);
-  c.font = "italic 12px Georgia, serif"; c.fillText("Albertbahn", P[6][0] - 20, P[6][1] + 34);
+  c.font = "italic 12px Georgia, serif"; if (HEUTE) c.fillText("Bahn", P[6][0] - 20, P[6][1] + 34);
   c.font = "italic 11px Georgia, serif"; c.fillText("Begerburg", bgx + 8, bgy - 4); c.fillText("Gasanstalt", gx - 54, gy + 4);
   c.font = "bold 13px Georgia, serif"; doerfer.forEach(d => c.fillText(d.name, d.pos[0] - 26, d.pos[1] - d.r * 0.6 - 6));
   const plauen = auf(13.7031, 51.0270);

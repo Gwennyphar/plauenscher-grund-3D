@@ -18,7 +18,7 @@ const BAUJAHR = (() => {
     return Math.min(1921, 1891 + Math.floor(tag / 7));
   } catch (e) { return 1891; }
 })();
-const STRASSE_AB = 1809, BAHN_AB = 1855, TUNNEL_WEG_AB = 1895;
+const STRASSE_AB = 1809;
 
 // Zerklopfte Blöcke bleiben weg – über alle Jahre bis in die Gegenwart (was Zschau und Bindrich liegen ließen, liegt heute noch da)
 const ZERKLOPFT = new Set();
@@ -69,6 +69,35 @@ function amFluss(x, z) {
 // ===================== Gelände =====================
 // Querschnitt durchs Tal: Flussbett, flache Aue mit Straße und Bahn, steile Syenithänge, oben die Hochfläche
 const TAL = {bett: 8, aue: 40, hang: 115, hoch: 48};
+// Mühlen an der Weißeritz: das Mühlhaus steht am Hangfuß des Ufers gegenüber dem Kartenpunkt (so standen sie im Spiel immer).
+// Die Garnisonmühle (ehem. Militärmühle) steht am rechten Ufer, gegenüber den Begerbrüchen: bei ihr gilt die Seite des Kartenpunkts.
+const MUEHLEN = [["Bienertmühle", 51.0278, 13.7003, true], ["Königsmühle", 51.0236, 13.6990, false], ["Neumühle", 51.0228, 13.6944, false], ["Garnisonmühle", 51.0210, 13.6870, true, true]];
+function muehlLage(lat, lng, gross, amPunkt = false) {
+  const p = welt(lat, lng), f = amFluss(p.x, p.z), seite = amPunkt ? 1 : -1, nx = seite * (p.x - f.x) / (f.d || 1), nz = seite * (p.z - f.z) / (f.d || 1), tief = gross ? 6 : 4.5;
+  return {f, nx, nz, tief, x: f.x + nx * (TAL.aue - tief - 2), z: f.z + nz * (TAL.aue - tief - 2)};
+}
+
+// Am linken Ufer (in Flussrichtung, Seite des Ratssteinbruchs) gab es zu Zschaus Zeit weder Straße noch Bahn: dort reichen
+// die Brüche vorn bis an die Weißeritz. Die Straße kam erst später, als der Abbau tiefer in den Hang ging (heute).
+// Bis 1890 reicht der Fels am linken Ufer bis ans Wasser und die Brüche stehen ganz vorn an der Weißeritz. Ab 1891 weichen
+// Hangfuß und Brüche (Öffnung und Rückwand) Jahr für Jahr (je Saison) in den Hang zurück, bis 1921 auf den alten Rand der Aue. Um die Mühlen bleibt
+// die Aue wie sie war; steht vor einem Bruch eine Mühle, endet er wie bisher hinter ihr.
+const LINKS_BIS_ANS_WASSER = !HEUTE, UFER_RAND = TAL.bett + 3, UFER_RUECKZUG = [1890, 1921];
+function uferOeffnung() {
+  const [von, bis] = UFER_RUECKZUG, t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
+  return UFER_RAND + (TAL.aue - 4 - UFER_RAND) * t;
+}
+const MUEHL_HAEUSER = MUEHLEN.map(([, ...m]) => muehlLage(...m));
+// Breite der Aue an dieser Stelle: am linken Ufer bis 1890 nur ein Uferstreifen, um die Mühlen herum die volle Aue
+function aueBreite(x, z, f) {
+  if (!LINKS_BIS_ANS_WASSER || f.seite <= 0) return TAL.aue;
+  let breite = uferOeffnung() + 4;
+  for (const m of MUEHL_HAEUSER) {
+    const t = Math.max(0, Math.min(1, (Math.hypot(x - m.x, z - m.z) - 30) / 25));
+    breite = Math.max(breite, TAL.aue + (breite - TAL.aue) * t);
+  }
+  return breite;
+}
 // Bauplätze: um Wohnung, Droop und Museum ist der Hang eingeebnet, damit die Haustür auf dem Boden steht
 const BAUPLAETZE = [];
 function hoeheTal(x, z) {
@@ -84,11 +113,11 @@ function hoeheTal(x, z) {
   return h;
 }
 function hoeheTalRoh(x, z) {
-  const f = amFluss(x, z), d = f.d;
+  const f = amFluss(x, z), d = f.d, aue = aueBreite(x, z, f);
   const rau = Math.sin(x * 0.031 + z * 0.017) * 2.2 + Math.sin(x * 0.083 - z * 0.061) * 0.9;
   if (d < TAL.bett) return -1.8 + (d / TAL.bett) * 1.3;
-  if (d < TAL.aue) return Math.max(0, (d - TAL.bett) / (TAL.aue - TAL.bett)) * 0.6;
-  if (d < TAL.hang) { const t = (d - TAL.aue) / (TAL.hang - TAL.aue), s = t * t * (3 - 2 * t); return 0.6 + s * TAL.hoch + rau * s; }
+  if (d < aue) return Math.max(0, (d - TAL.bett) / (aue - TAL.bett)) * 0.6;
+  if (d < TAL.hang) { const t = (d - aue) / (TAL.hang - aue), s = t * t * (3 - 2 * t); return 0.6 + s * TAL.hoch + rau * s; }
   return 0.6 + TAL.hoch + rau + Math.sin(x * 0.009) * 3;
 }
 // Plauen liegt oben auf der Hochfläche über dem Hang: Orte, die auf der Karte am Hang landen, rücken über die Talkante
@@ -114,31 +143,37 @@ for (const [id, r] of [["zuhause", 11], ["dresden", 11], ["zwinger", 20]]) {
 // Der Ratssteinbruch ist der größte, der Forsthausbruch groß; stillgelegte sind kleiner und verwachsen.
 const WAND = 8, ECKE = 5, STUFE = 12, STUFE_VOR = 1.6;
 // Vortrieb: Anfangs stand die Felswand fast vorn an der Aue (bis ans Gras), dann fraß sich der Bruch in den Hang.
-// [Abbaubeginn, Ende, Endtiefe in m]; die Tiefe wächst gleichmäßig von gut 25 m bis zur Endtiefe. Die Begerbrüche (D)
-// reichen am Ende bis an die Talkante – hohe Wände mit der Begerburg obendrauf.
-const ABBAU = {R: [1700, 1938, 92], F: [1790, 1930, 74], D1: [1830, 1930, 80], D2: [1830, 1925, 82], D3: [1830, 1930, 80], D4: [1830, 1930, 78], D5: [1830, 1930, 76], D6: [1830, 1932, 74],
-  G: [1840, 1932, 52], H: [1840, 1960, 54], L: [1840, 1960, 52], J1: [1840, 1930, 50], J2: [1840, 1932, 54], N: [1840, 1930, 46], C: [1850, 1932, 46], B: [1760, 1870, 34], K: [1760, 1860, 26], X: [1780, 1880, 34]};
+// [Beginn des großen Abbaus, Ende, Endtiefe in m]; die Tiefe wächst gleichmäßig von 22 m bis zur Endtiefe. Der Beginn liegt
+// so, dass man den Vortrieb in der Spielzeit sieht: der Ratssteinbruch ist 1871 gut 40 m tief, 1891 knapp 60 m, 1921 an die 80 m.
+// Die Begerbrüche (D) reichen am Ende bis an die Talkante – hohe Wände mit der Begerburg obendrauf.
+const ABBAU = {R: [1840, 1938, 92], F: [1840, 1930, 74], D1: [1850, 1930, 80], D2: [1850, 1925, 82], D3: [1850, 1930, 80], D4: [1850, 1930, 78], D5: [1850, 1930, 76], D6: [1850, 1932, 74],
+  G: [1855, 1932, 52], H: [1860, 1960, 54], L: [1860, 1960, 52], J1: [1850, 1930, 50], J2: [1850, 1932, 54], N: [1850, 1930, 46], C: [1860, 1932, 46], B: [1780, 1870, 34], K: [1760, 1860, 26], X: [1790, 1880, 34]};
 function abbauTiefe(id) {
-  const [von, bis, ende] = ABBAU[id] || [1840, 1930, 44], t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
-  return Math.min(ende, 25 + (ende - 25) * t);
+  const [von, bis, ende] = ABBAU[id] || [1850, 1930, 44], t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
+  return Math.min(ende, 22 + (ende - 22) * t);
 }
 const BRUCH_ORTE = BRUECHE.map(b => {
   const p = welt(b.lat, b.lng), f = amFluss(p.x, p.z), ux = (p.x - f.x) / (f.d || 1), uz = (p.z - f.z) / (f.d || 1);
-  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, tiefe = abbauTiefe(b.id), endTiefe = (ABBAU[b.id] || [0, 0, 44])[2];
-  const vorn = TAL.aue - 4, mx = f.x + ux * (vorn + tiefe / 2), mz = f.z + uz * (vorn + tiefe / 2);
+  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, abbau = abbauTiefe(b.id), endTiefe = (ABBAU[b.id] || [0, 0, 44])[2];
+  const vorn = TAL.aue - 4, links = f.seite > 0;
+
+  // Mühle davor? Dann liegt ihr Haus quer zum Bruch innerhalb seiner Breite und vor seiner alten Öffnung
+  const muehleDavor = MUEHL_HAEUSER.some(m => { const dx = m.x - f.x, dz = m.z - f.z, a = dx * ux + dz * uz, s = -dx * uz + dz * ux; return a > 0 && a < vorn + 4 && Math.abs(s) < breite / 2 + 14; });
+  const offen = LINKS_BIS_ANS_WASSER && links && !muehleDavor ? uferOeffnung() : vorn, tiefe = abbau;
+  const mx = f.x + ux * (offen + tiefe / 2), mz = f.z + uz * (offen + tiefe / 2);
 
   // Fester Bezugspunkt vorn in der Mitte (wandert nicht mit dem Vortrieb): daran hängen die Blöcke
-  return {b, x: mx, z: mz, ux, uz, breite, tiefe, endTiefe, grundBreite: breite, ox: f.x + ux * vorn, oz: f.z + uz * vorn, sohle: 1.0, eingang: {x: f.x + ux * (vorn + 2), z: f.z + uz * (vorn + 2)}};
+  return {b, x: mx, z: mz, ux, uz, breite, tiefe, abbau, links, endTiefe, grundBreite: breite, ox: f.x + ux * vorn, oz: f.z + uz * vorn, sohle: 1.0, fx: f.x, fz: f.z, offen, eingang: {x: f.x + ux * (offen + 2), z: f.z + uz * (offen + 2)}};
 });
 // Der Bruch an der Königsmühle liegt nicht unten in der Aue, sondern am Forsthausbruch oben über dem Westausgang
-// des alten Albertbahn-Tunnels (57 m, 1894/95 beim Streckenausbau abgetragen). Seine Sohle liegt deshalb auf dem Tunnelfels.
+// des Felssporns, durch den heute der Straßentunnel führt. Seine Sohle liegt deshalb oben auf dem Sporn.
 {
-  const k = BRUCH_ORTE.find(q => q.b.id === "K"), f = amFluss(k.x, k.z), vorn = 30;
-  k.breite = 30; k.tiefe = 26; k.sohle = 12.5;
+  const k = BRUCH_ORTE.find(q => q.b.id === "K"), vorn = 30;
+  k.breite = 30; k.tiefe = k.abbau = 26; k.sohle = 12.5;
   const fuss = amFluss(k.eingang.x, k.eingang.z);
   k.x = fuss.x + k.ux * (vorn + k.tiefe / 2); k.z = fuss.z + k.uz * (vorn + k.tiefe / 2);
   k.eingang = {x: fuss.x + k.ux * (vorn + 2), z: fuss.z + k.uz * (vorn + 2)};
-  k.ox = fuss.x + k.ux * vorn; k.oz = fuss.z + k.uz * vorn; k.endTiefe = k.tiefe;
+  k.ox = fuss.x + k.ux * vorn; k.oz = fuss.z + k.uz * vorn; k.endTiefe = k.tiefe; k.offen = vorn;
 }
 
 // Liegen gleich große Brüche Wand an Wand (die Dölzschener D1–D6), sind sie längst zusammengewachsen: die Gruben werden so
@@ -146,11 +181,19 @@ const BRUCH_ORTE = BRUECHE.map(b => {
 // Nur bei gleicher Art, ähnlicher Größe und gleicher Sohle – der Ratssteinbruch und der kleine Bruch daneben bleiben getrennt.
 for (const q of BRUCH_ORTE) for (const o of BRUCH_ORTE) {
   if (o === q || o.b.aktiv !== q.b.aktiv || o.sohle !== q.sohle) continue;
-  const flaeche = (q.breite * q.tiefe) / (o.breite * o.tiefe);
+  const flaeche = (q.breite * q.abbau) / (o.breite * o.abbau);
   if (flaeche > 2 || flaeche < 0.5) continue;
 
   const {a, s} = bruchLokal(q, o.x, o.z), luecke = Math.abs(s) - (q.breite + o.breite) / 2;
   if (Math.abs(a) < 25 && luecke < 24) q.breite = Math.max(q.breite, Math.abs(s) + 2 * WAND + 14);
+}
+// Nach dem Zusammenwachsen sind manche Gruben breiter: liegt jetzt ein Mühlhaus darin, bleibt der Bruch hinter der Aue
+for (const q of BRUCH_ORTE) {
+  const vorn = TAL.aue - 4;
+  if (q.offen >= vorn || !MUEHL_HAEUSER.some(m => { const {a, s} = bruchLokal(q, m.x, m.z); return Math.abs(a) < q.tiefe / 2 + 10 && Math.abs(s) < q.breite / 2 + 10; })) continue;
+
+  q.offen = vorn; q.x = q.fx + q.ux * (vorn + q.tiefe / 2); q.z = q.fz + q.uz * (vorn + q.tiefe / 2);
+  q.eingang = {x: q.fx + q.ux * (vorn + 2), z: q.fz + q.uz * (vorn + 2)};
 }
 // Heute hat der Ratssteinbruch auch die Südwand weit zurückgebaut: Wo die Kristallkeller waren, ist nur noch Luft
 if (HEUTE) {
@@ -248,7 +291,7 @@ const GELAENDE = {x0: -720, x1: 720, z0: -470, z1: 470, schritt: 4};
       const nahBruch = BRUCH_ORTE.some(o => o.b.aktiv && !HEUTE && Math.hypot(o.x - x, o.z - z) < o.breite);
       c.setRGB((nahBruch ? 0.56 : 0.46) * band * fleck, (nahBruch ? 0.42 : 0.4) * band * fleck, (nahBruch ? 0.38 : 0.37) * band * fleck);
     }
-    else if (d < TAL.aue) c.setRGB(0.38, 0.5, 0.26);
+    else if (d < aueBreite(x, z, amFluss(x, z))) c.setRGB(0.38, 0.5, 0.26);
     else if (d < TAL.hang) c.setRGB(0.28, 0.4, 0.2);
     else c.setRGB(0.5 + zufall() * 0.06, 0.52, 0.3);
     farben.push(c.r, c.g, c.b);
@@ -502,7 +545,7 @@ const BLOCK_NETZE = BLOCK_FORMEN.map((geo, v) => {
   netz.count = liste.length; scene.add(netz); return netz;
 });
 
-// ===================== Weißeritz, Straße, Albertbahn, Brücken =====================
+// ===================== Weißeritz, Straße, Bahn, Brücken =====================
 // Brücken (echte Lagen ungefähr): beim Felsenkeller, an der Neumühle, an der Garnisonmühle, vor Potschappel
 const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(51.0225, 13.6946), breite: 4}, {...welt(51.0212, 13.6862), breite: 5, stein: true}, {...welt(51.0186, 13.6772), breite: 4}];
 {
@@ -513,7 +556,7 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
     g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate((a.x + b.x) / 2, -0.55, (a.z + b.z) / 2); sammle(g, wasser);
   }
 
-  // Straße (Tharandter Straße) am einen Ufer, die Albertbahn am anderen; beide folgen dem Fluss in der Aue
+  // Straße (Tharandter Straße) und heute die Bahn folgen dem Fluss in der Aue
   const strasse = new THREE.MeshLambertMaterial({color: 0x9a8c72}), schotter = new THREE.MeshLambertMaterial({color: 0x6a645c}), schiene = new THREE.MeshLambertMaterial({color: 0x3a3836}), schwelle = new THREE.MeshLambertMaterial({color: 0x4a3828});
   const band = (abstand, breite, y, mat) => {
     for (let i = 0; i + 1 < FLUSS.length; i++) {
@@ -522,11 +565,11 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
       g.translate((a.x + b.x) / 2 + nx * abstand, y, (a.z + b.z) / 2 + nz * abstand); sammle(g, mat);
     }
   };
-  // Die Straße durch den Grund gibt es erst ab 1809, die Albertbahn ab 1855. Heute führt die Straße durch den Tunnel am
-  // Forsthaus (Seite der Bahn von damals), die Bahn liegt am anderen Ufer.
-  const seiteStrasse = HEUTE ? -22 : 18, seiteBahn = HEUTE ? 18 : -22;
+  // Die Straße durch den Grund gibt es erst ab 1809, am rechten Ufer. Das linke Ufer gehört zu Zschaus Zeit den Brüchen (bis
+  // ans Wasser); eine Bahn gibt es im Spiel nur heute. Heute führt die Straße links durch den Tunnel am Forsthaus, die Bahn rechts.
+  const seiteStrasse = HEUTE ? -22 : 18, seiteBahn = 18;
   if (BAUJAHR >= STRASSE_AB) band(seiteStrasse, HEUTE ? 7 : 6, 0.62, HEUTE ? new THREE.MeshLambertMaterial({color: 0x56565a}) : strasse);
-  if (BAUJAHR >= BAHN_AB) {
+  if (HEUTE) {
     band(seiteBahn, 4.2, 0.63, schotter);
     for (const s of [-0.72, 0.72]) band(seiteBahn + s, 0.12, 0.72, schiene);
     for (let i = 0; i + 1 < FLUSS.length; i++) {
@@ -559,22 +602,21 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
     for (const s of [-1, 1]) sammle(lege(new THREE.ExtrudeGeometry(bruestung, {depth: 0.4, bevelEnabled: false}), s > 0 ? w / 2 - 0.4 : -w / 2), brueckenStein);
   });
 }
-// ===================== Der alte Albertbahn-Tunnel am Forsthaus =====================
-// 57 m lang (hier verdichtet gut 30 m), 1855 mit der Bahn gebaut, 1894/95 beim Streckenausbau abgetragen. Er führt die Bahn
-// durch einen Felssporn; oben auf dem Sporn, über dem Westausgang, liegt der Bruch an der Königsmühle.
+// ===================== Der Felssporn am Forsthaus (heute Straßentunnel) =====================
+// Ein Syenitsporn reicht bis an die Weißeritz; oben auf ihm liegt der Bruch an der Königsmühle. Heute führt die Straße
+// in einem Tunnel (hier verdichtet gut 30 m) hindurch, zu Zschaus Zeit ist er ungebohrt.
 const TUNNEL = (() => {
   const k = BRUCH_ORTE.find(q => q.b.id === "K"), f = amFluss(k.eingang.x, k.eingang.z);
   let tx = f.tx, tz = f.tz; if (tx < 0) { tx = -tx; tz = -tz; }
   let nx = -tz, nz = tx; if (nx * k.ux + nz * k.uz < 0) { nx = -nx; nz = -nz; }
-  // Art je Jahr: vor der Bahn ungebohrter Sporn, 1855–1894 Bahntunnel, ab 1895 Sporn vorn abgetragen (Bahn im Einschnitt),
-  // heute ein Straßentunnel durch den Sporn
-  const art = HEUTE ? "strasse" : BAUJAHR < BAHN_AB ? "keiner" : BAUJAHR < TUNNEL_WEG_AB ? "bahn" : "weg";
+  // Zu Zschaus Zeit ein ungebohrter Sporn (keine Bahn am linken Ufer), heute ein Straßentunnel durch den Sporn
+  const art = HEUTE ? "strasse" : "keiner";
   const r = art === "strasse" ? 4.3 : 2.9;
-  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58, art, r, halb: r - 0.5, offen: art === "bahn" || art === "strasse"};
+  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58, art, r, halb: r - 0.5, offen: art === "strasse"};
 })();
 // Querschnitt des Sporns (Abstand vom Fluss → Höhe): steil an der Weißeritz, oben fast eben, hinten in den Hang
 // Am Fluss bleibt ein schmaler Uferpfad frei (bis 12 m vom Fluss), dort kommt man zu Fuß am Sporn vorbei
-const SPORN = TUNNEL.art === "weg" ? [[31.5, -0.5], [32.6, 8], [33.6, 12.4], [45, 13], [TUNNEL.bis, 6]] : [[12.5, -0.5], [14, 6], [15.8, 11.5], [30, 12.5], [45, 13], [TUNNEL.bis, 6]];
+const SPORN = [[12.5, -0.5], [14, 6], [15.8, 11.5], [30, 12.5], [45, 13], [TUNNEL.bis, 6]];
 function tunnelLage(x, z) { const dx = x - TUNNEL.x, dz = z - TUNNEL.z; return {l: dx * TUNNEL.tx + dz * TUNNEL.tz, d: dx * TUNNEL.nx + dz * TUNNEL.nz}; }
 function spornHoehe(d) { for (let i = 1; i < SPORN.length; i++) if (d <= SPORN[i][0]) { const [d0, h0] = SPORN[i - 1], [d1, h1] = SPORN[i]; return h0 + (h1 - h0) * (d - d0) / (d1 - d0); } return SPORN[SPORN.length - 1][1]; }
 // Steht (x, z) auf dem Sporn? Dann dessen Höhe (oder die Gleissohle im Tunnel), sonst null
@@ -760,6 +802,8 @@ function innenMaterial(stil) {
 // Die Räume liegen weit draußen (teil4e/teil4i). Durch die Erdgeschossfenster sieht man trotzdem den echten Raum: Eine zweite
 // Kamera steht, umgerechnet vom Haus in den Raum, an der passenden Stelle und malt das Bild in eine Textur, die das Fenster
 // zeigt (Bildschirmkoordinaten, daher stimmt die Perspektive). Von innen umgekehrt: die Welt draußen. Siehe teil4m_fenster.js.
+// Wo das eine Durchblick-Fenster sitzt: seite 0 = vorn (Tür), 3 = links; px längs der Wand (in der Wohnung wie das alte Fenster)
+const PORTAL_FENSTER = {zuhause: {seite: 3, px: -0.5}, laden: {seite: 0, px: -2.2}, museum: {seite: 0, px: -3.6}, felsenkeller: {seite: 0, px: -3}};
 const PORTALE = {}, PORTAL_BILD = new THREE.WebGLRenderTarget(16, 16, {type: THREE.HalfFloatType});
 function portalMaterial() {
   return new THREE.ShaderMaterial({
@@ -805,11 +849,19 @@ function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH, innen = null, por
       if (seite === tuerSeite && geschoss === 0 && Math.abs(px) < 1.3) continue;
       const m = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(dreh + winkel)).multiply(new THREE.Matrix4().makeTranslation(px, h + 0.5 + 1.9 + geschoss * 3, abstand));
 
-      // Erdgeschoss mit echtem Durchblick: Lage im Haus merken (für das Gegenstück im Raum)
-      if (P && geschoss === 0) { P.fenster.push({px, abstand, winkel}); fenster(m, 1.0, 1.45, null, P.mat); }
-      else fenster(m, 1.0, 1.45, innen);
+      // Häuser mit echtem Raum dahinter haben unten nur das eine Durchblick-Fenster (siehe unten)
+      if (P && geschoss === 0) continue;
+      fenster(m, 1.0, 1.45, innen);
     }
   });
+
+  // Das eine Erdgeschossfenster mit echtem Durchblick, an derselben Stelle wie im Raum (Wohnung: linke Wand wie früher,
+  // sonst vorn links neben der Tür); Lage im Haus merken für das Gegenstück im Raum
+  if (P) {
+    const lage = PORTAL_FENSTER[portal] || {seite: 0, px: -b / 4}, [, abstand, winkel] = seiten[lage.seite];
+    const m = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(dreh + winkel)).multiply(new THREE.Matrix4().makeTranslation(lage.px, h + 0.5 + 1.9, abstand));
+    P.fenster.push({px: lage.px, abstand, winkel}); fenster(m, 1.0, 1.45, null, P.mat);
+  }
 
   // Haustür mit Sandsteinstufe, ebenerdig; liegt der Boden davor tiefer, führen Stufen hinauf
   const [, abstand, winkel] = seiten[tuerSeite], tw = dreh + winkel, nx = Math.sin(tw), nz = Math.cos(tw);
@@ -847,10 +899,10 @@ const flussDreh = (x, z) => { const f = amFluss(x, z); return Math.atan2(f.tx, f
 
 // Mühlräder drehen sich in der Weißeritz
 const MUEHLRAEDER = [], MUEHLGRABEN = new THREE.MeshPhongMaterial({color: 0x4a6470, specular: 0x8aa0aa, shininess: 50});
-function muehle(name, lat, lng, gross) {
-  const p = welt(lat, lng), f = amFluss(p.x, p.z), nx = -f.tz * f.seite, nz = f.tx * f.seite, dreh = Math.atan2(f.tx, f.tz) + Math.PI / 2;
+function muehle(name, lat, lng, gross, amPunkt) {
+  const {f, nx, nz, x, z, tief} = muehlLage(lat, lng, gross, amPunkt), dreh = Math.atan2(f.tx, f.tz) + Math.PI / 2;
   // Das Mühlhaus steht am Hangfuß, davor der Mühlgraben mit dem Rad; oben und unten mündet er in die Weißeritz
-  const tief = gross ? 6 : 4.5, x = f.x + nx * (TAL.aue - tief - 2), z = f.z + nz * (TAL.aue - tief - 2), graben = TAL.aue - tief * 2 - 4.5;
+  const graben = TAL.aue - tief * 2 - 4.5;
   {
     const lang = 44, gx = f.x + nx * graben, gz = f.z + nz * graben, wasser = MUEHLGRABEN;
     const g = new THREE.PlaneGeometry(lang, 2.6); g.rotateX(-Math.PI / 2); g.rotateY(dreh + Math.PI / 2); g.translate(gx, 0.25, gz); sammle(g, wasser);
@@ -871,7 +923,7 @@ function muehle(name, lat, lng, gross) {
 const GEBAEUDE = [], BAUMFREI = [];
 {
   // Mühlen an der Weißeritz
-  GEBAEUDE.push(muehle("Bienertmühle", 51.0278, 13.7003, true), muehle("Königsmühle", 51.0236, 13.6990, false), muehle("Neumühle", 51.0228, 13.6944, false), muehle("Garnisonmühle", 51.0210, 13.6870, true));
+  GEBAEUDE.push(...MUEHLEN.map(m => muehle(...m)));
 
   // Felsenkeller: Brauerei im Grund, Ziegelbau mit Schornstein
   const fk = ORTE.find(o => o.id === "felsenkeller"), pf = welt(fk.lat, fk.lng), dfk = flussDreh(pf.x, pf.z);
@@ -957,7 +1009,7 @@ const GEBAEUDE = [], BAUMFREI = [];
     const x = GELAENDE.x0 + zufall() * (GELAENDE.x1 - GELAENDE.x0), z = GELAENDE.z0 + zufall() * (GELAENDE.z1 - GELAENDE.z0), d = amFluss(x, z).d, br = imBruch(x, z);
     if (spornBoden(x, z) !== null) continue;
     if (br && bruchInnen(br, x, z) > -3 && bruchInnen(br, x, z) < wandVor(br, hoeheTal(x, z)) + 3) continue;
-    if (d < TAL.aue + 2 || (br && br.b.aktiv && !HEUTE) || GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 16) || BAUMFREI.some(p => Math.hypot(p.x - x, p.z - z) < p.r)) continue;
+    if (d < aueBreite(x, z, amFluss(x, z)) + 2 || (br && br.b.aktiv && !HEUTE) || GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 16) || BAUMFREI.some(p => Math.hypot(p.x - x, p.z - z) < p.r)) continue;
     if (d > TAL.hang + 20 && zufall() < 0.85) continue;
     const birke = br && (!br.b.aktiv || HEUTE), hoch = birke ? 7 + zufall() * 4 : 6 + zufall() * 7, r = birke ? 1.6 : 2 + zufall() * 1.6, h = hoehe(x, z);
     q.identity(); v.set(x, h + hoch / 2, z); s.set(1, hoch, 1); stamm.setMatrixAt(k, m.compose(v, q, s));
