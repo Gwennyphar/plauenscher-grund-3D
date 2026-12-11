@@ -1,0 +1,7 @@
+# robots.txt für https://plauenschergrund.de/
+# Erlaubt allen Suchmaschinen-Crawlern den vollständigen Zugriff.
+
+User-agent: *
+Allow: /
+
+Sitemap: https://plauenschergrund.de/sitemap.xml
