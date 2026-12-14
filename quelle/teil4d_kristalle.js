@@ -5,7 +5,7 @@
 // (zufall() ist im 3D-Teil der fortlaufende Bauzufall), der Bruch wird als Parameter übergeben.
 
 const Q_FAKTOR = [0, 0.5, 0.8, 1.2, 1.8, 2.6];
-const WAEHRUNG = HEUTE ? "Euro" : "Mark", WAEHRUNG_KURZ = HEUTE ? "€" : "M";
+const WAEHRUNG = "Mark", WAEHRUNG_KURZ = "M";
 
 /// Zufallsgenerator mit Saat
 function zufallAus(saat) {
@@ -30,19 +30,15 @@ function sterne(q) { return "★".repeat(q) + "☆".repeat(5 - q); }
 function zufallsQualitaet(r, bonus) { const w = r() + (bonus || 0); return w > 0.96 ? 5 : w > 0.82 ? 4 : w > 0.55 ? 3 : w > 0.25 ? 2 : 1; }
 
 /// Alle Minerale eines Bruchs (zu Zschaus Zeit ohne die Kristallkeller)
-/// Was die Spielfigur in Blöcken findet: Geinitz nur Versteinerungen, sonst Minerale (Versteinerungen kommen in R und F extra dazu)
-function sammelMinerale(b) { return alleMinerale(b).filter(m => GEINITZ ? MINERALE[m].fossil : !MINERALE[m].fossil); }
 function alleMinerale(b) { return [...new Set(b.kluft.concat(b.peg, b.erz, b.syenit, b.fossil || []))].filter(m => MINERALE[m]); }
 /// Bruchname im Dativ mit Präposition: „aus dem Oberen Forsthausbruch“, „aus Körners Bruch“, „im letzten Bruch vor Potschappel“
 function imBruchText(id, praep = "aus") {
-  if (id === "HS") return praep === "in" ? "am Hohen Stein" : praep === "aus" ? "vom Hohen Stein" : praep + " dem Hohen Stein";
   let name = bruchNameKurz(id);
   if (/^\S+s Bruch$/.test(name)) return praep === "in" ? "in " + name : praep + " " + name;
   name = name.replace(/^Oberer /, "Oberen ").replace(/^Unterer /, "Unteren ").replace(/^Letzter /, "letzten ").replace(/^Lorenzsche /, "Lorenzschen ");
   return (praep === "in" ? "im" : praep === "von" ? "vom" : praep + " dem") + " " + name;
 }
-function bruchNameKurz(id) { if (id === "HS") return "Hoher Stein"; return bruchNameKurzBruch(id); }
-function bruchNameKurzBruch(id) { const q = BRUCH_ORTE.find(o => o.b.id === id); return q ? bruchName(q) : "unbekanntem Fundort"; }
+function bruchNameKurz(id) { const q = BRUCH_ORTE.find(o => o.b.id === id); return q ? bruchName(q) : "unbekanntem Fundort"; }
 
 /// Varianten der Minerale im Grund (nach den Beschreibungen auf plauenschergrund.de): Tracht und Farbe
 const VARIANTEN = {

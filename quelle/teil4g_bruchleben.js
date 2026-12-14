@@ -13,14 +13,14 @@ function istMittag() { const h = uhrStunden(); return h >= SCHICHT.mittagVon && 
 // Der Schein gilt beim Betreiber, also in allen seinen Brüchen (siehe BETREIBER in teil4h_konkurrenz.js)
 function hatErlaubnis(q) { return STAND.erlaubnis[betreiberVon(q).id] === tagNummer(); }
 /// Braucht Zschau gerade einen Schein? (Bruch in Betrieb, Schicht, kein Schein)
-function brauchtSchein(q) { return !HEUTE && !!q && q.b.aktiv && istSchicht() && !hatErlaubnis(q); }
+function brauchtSchein(q) { return !!q && q.b.aktiv && istSchicht() && !hatErlaubnis(q); }
 
 // ----- Figuren in der Bauart des Omaha-Spiels: Kapselglieder mit Gelenken (Hüfte, Knie, Schulter, Ellbogen) -----
 // Steinbrecher um 1890: Schirmmütze, Weste über dem Hemd, Ärmel hochgekrempelt, Schnurrbart, Fäustel in der Hand.
 // Bruchmeister: dunkler Rock, Melone, Uhrkette.
 const FIGUR_MATS = new Map();
 const figurMat = (c) => { if (!FIGUR_MATS.has(c)) FIGUR_MATS.set(c, new THREE.MeshLambertMaterial({color: c})); return FIGUR_MATS.get(c); };
-function figur({hemd = 0xd8d0c0, weste = 0x4a4038, hose = 0x3a3a40, muetze = 0x2a2a2e, haut = 0xd2a080, bart = 0x4a3a2a, meister = false, modern = false} = {}) {
+function figur({hemd = 0xd8d0c0, weste = 0x4a4038, hose = 0x3a3a40, muetze = 0x2a2a2e, haut = 0xd2a080, bart = 0x4a3a2a, meister = false} = {}) {
   const g = new THREE.Group(), koerper = new THREE.Group(); g.add(koerper);
   const kapsel = (r, l, farbe) => new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 3, 8), figurMat(farbe));
   const bein = (sx) => {
@@ -53,7 +53,7 @@ function figur({hemd = 0xd8d0c0, weste = 0x4a4038, hose = 0x3a3a40, muetze = 0x2
   const gurt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), figurMat(0x3a2a1c)); gurt.scale.z = 0.8; gurt.position.y = 0.98; koerper.add(gurt);
   const kopf = new THREE.Group(); kopf.position.y = 1.67; koerper.add(kopf);
   const schaedel = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), figurMat(haut)); schaedel.scale.set(0.95, 1.1, 1); kopf.add(schaedel);
-  if (bart !== null) { const schnauz = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.03), figurMat(bart)); schnauz.position.set(0, -0.035, 0.1); kopf.add(schnauz); }
+  const schnauz = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.03), figurMat(bart)); schnauz.position.set(0, -0.035, 0.1); kopf.add(schnauz);
   if (meister) {
     const melone = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), figurMat(muetze)); melone.scale.y = 1.05; melone.position.y = 0.06; kopf.add(melone);
     const krempe = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.012, 16), figurMat(muetze)); krempe.position.y = 0.06; kopf.add(krempe);
@@ -63,7 +63,7 @@ function figur({hemd = 0xd8d0c0, weste = 0x4a4038, hose = 0x3a3a40, muetze = 0x2
   }
   // Fäustel in der rechten Hand (nur Steinbrecher)
   let hammer = null;
-  if (!meister && !modern) {
+  if (!meister) {
     hammer = new THREE.Group(); hammer.position.y = -0.3; arme[1].ellbogen.add(hammer);
     const stiel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.42, 6), figurMat(0x7a5634)); stiel.rotation.x = Math.PI / 2; stiel.position.z = 0.16; hammer.add(stiel);
     const k = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.14), figurMat(0x444448)); k.position.z = 0.36; k.rotation.x = Math.PI / 2; hammer.add(k);
@@ -153,7 +153,7 @@ function redeMitArbeiter(b, p) {
   const q = b.q, tag = tagNummer();
   if (p.angebotTag !== tag) {
     p.angebotTag = tag;
-    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = sammelMinerale(q.b);
+    const r = zufallAus(saatAus(q.b.id + ":" + tag + ":" + b.leute.indexOf(p))), minerale = alleMinerale(q.b).filter(m => !MINERALE[m].fossil);
     p.angebot = minerale.length && r() < 0.45 ? Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(r() * minerale.length)], q: zufallsQualitaet(r, 0.1), bruch: q.b.id, art: "kluft", schmutzig: r() < 0.6, herkunft: "Steinbrecher", datum: datumKurz()}, {}) : null;
     if (p.angebot) Object.assign(p.angebot, fundZusatz(p.angebot.m, q.b));
   }
@@ -195,9 +195,6 @@ function zuendung(b) {
   for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(STAUB_MAT.clone()); s.position.set(sp.punkt.x + (Math.random() - 0.5) * 4, q.sohle + 1 + Math.random() * 6, sp.punkt.z + (Math.random() - 0.5) * 4); s.scale.setScalar(2); s.userData = {v: new THREE.Vector3((Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6), alter: 0}; scene.add(s); STAUB.push(s); }
   frischesHaufwerk(q, sp.punkt);
 
-  // Im Ratssteinbruch kann der Schuss einen Hohlraum anschießen (Kristallkeller, teil4i_dresden.js)
-  kellerAngeschossen(q);
-
   // Wer zu nah steht: roter Rand, Kraft weg, Stufen leiden; ganz nah ohnmächtig
   if (!inDeckung && bruchBereich(zschau.x, zschau.z) === q) {
     if (d < 12) { ohnmacht = 0.01; }
@@ -218,12 +215,12 @@ function frischesHaufwerk(q, punkt) {
     let x = punkt.x + Math.cos(w) * a, z = punkt.z + Math.sin(w) * a;
     if (bruchInnen(q, x, z) < wandVor(q, 40) + 1) { x = punkt.x - q.ux * (4 + i); z = punkt.z - q.uz * (4 + i); }
     if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); b.glitzer = null; }
-    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll, versetzt: true});
+    Object.assign(b, {x, z, y: q.sohle + b.gr * 0.3, weg: false, schlaege: b.voll});
     b.kasten = b.gr > 0.4 ? kasten(x - b.gr * 0.75, x + b.gr * 0.75, z - b.gr * 0.75, z + b.gr * 0.75) : null;
     m.compose(new THREE.Vector3(x, b.y, z), dreh.setFromAxisAngle(ach, b.dreh), new THREE.Vector3(b.sx, b.sy, b.sz)); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
 
     // Frisch aufgerissene Klüfte: öfter etwas drin, und es glitzert
-    const minerale = sammelMinerale(q.b);
+    const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil);
     b.fund = minerale.length && Math.random() < 0.5 ? {m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random, 0.05)} : null;
     if (b.fund && Math.random() < 0.6) { const s = new THREE.Sprite(GLITZER_MAT.clone()); s.position.set(x, b.y + b.sy * 1.05 + 0.08, z); s.userData = {phase: Math.random() * 6, block: b}; scene.add(s); GLITZER.push(s); b.glitzer = s; }
   });
@@ -236,9 +233,9 @@ function verbraucheKraft(sanft) {
   return STAND.kraft > 0;
 }
 function esseBemme() {
-  if (STAND.bemmen <= 0) { meldung(HEUTE ? "Die Brotbüchse ist leer, keine Bemme mehr. Zu Hause gibt es Nachschub." : "Keine Bemme mehr im Rucksack. Zu Hause gibt es jeden Morgen drei neue.", 3); return; }
+  if (STAND.bemmen <= 0) { meldung("Keine Bemme mehr im Rucksack. Zu Hause gibt es jeden Morgen drei neue.", 3); return; }
   STAND.bemmen--; STAND.kraft = Math.min(100, STAND.kraft + 45); ZEIT.minuten += 10; speichere(); zeigeHudRucksack();
-  meldung(`${HEUTE ? "Eine Käsebemme aus der Brotbüchse" : "Eine Bemme mit Leberwurst"} – gleich geht es besser. Noch ${STAND.bemmen} übrig.`, 3);
+  meldung(`Eine Bemme mit Leberwurst – gleich geht es besser. Noch ${STAND.bemmen} übrig.`, 3);
 }
 addEventListener("keydown", (e) => { if (e.code === "KeyB" && $("start").hidden && !pausiert && !BLICK.an) esseBemme(); });
 
@@ -252,7 +249,7 @@ function bruchSchritt(dt) {
   STAND.kraft = Math.max(0, Math.min(100, STAND.kraft + dt * (zuHause() ? 2 : 0.08)));
 
   for (const q of BRUCH_ORTE) {
-    if (!q.b.aktiv || HEUTE) continue;
+    if (!q.b.aktiv) continue;
     const nah = !DRINNEN.an && Math.hypot(q.x - zschau.x, q.z - zschau.z) < 260;
     if (!nah && !BELEGSCHAFTEN.has(q)) continue;
     const b = belegschaft(q);
@@ -321,7 +318,7 @@ function bruchSchritt(dt) {
     STAND.dachTag = tag;
     for (const id of Object.keys(STAND.bekannt)) {
       const q = BRUCH_ORTE.find(o => o.b.id === id); if (!q || jetzt().getDay() === 0 || Math.random() > 0.2) continue;
-      const minerale = sammelMinerale(q.b); if (!minerale.length) continue;
+      const minerale = alleMinerale(q.b).filter(mm => !MINERALE[mm].fossil); if (!minerale.length) continue;
       const s = Object.assign({id: STAND.naechsteId++, m: minerale[Math.floor(Math.random() * minerale.length)], q: zufallsQualitaet(Math.random), bruch: id, art: "kluft", schmutzig: true, herkunft: "von den Arbeitern", datum: datumKurz()}, {});
       (STAND.dach[id] = STAND.dach[id] || []).push(s); if (typeof STAND.dachGeprueft[id] !== "number") STAND.dachGeprueft[id] = tag;
     }

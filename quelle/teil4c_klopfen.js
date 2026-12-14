@@ -8,7 +8,7 @@
 // oder in die Sammelkiste (Dubletten), bei Droop verkaufen. Der Stand bleibt im Browser gespeichert.
 
 // ----- Spielstand -----
-const SPEICHER = HEUTE ? "plauenscher-grund-3d-heute" : GEINITZ ? "plauenscher-grund-3d-geinitz" : "plauenscher-grund-3d";
+const SPEICHER = "plauenscher-grund-3d";
 const STAND = (() => {
   const leer = {rucksack: [], vitrine: {}, kiste: [], geld: 12, naechsteId: 1, abgelegt: [], dach: {}, dachGeprueft: {}, minuten: 0};
   try { return Object.assign(leer, JSON.parse(localStorage.getItem(SPEICHER) || "{}")); } catch (e) { return leer; }
@@ -16,45 +16,7 @@ const STAND = (() => {
 // Die Spielzeit läuft über Sitzungen weiter (alle 10 Sekunden gemerkt)
 if (STAND.minuten) ZEIT.minuten = STAND.minuten;
 setInterval(() => { STAND.minuten = ZEIT.minuten; speichere(); }, 10000);
-/// Zerklopfte Blöcke (von ihrem ursprünglichen Platz) bleiben in allen späteren Jahren weg, auch in der Gegenwart
-function merkeZerklopft(b) { if (b.versetzt || !b.id) return; STAND.zerklopft = STAND.zerklopft || []; if (!STAND.zerklopft.includes(b.id)) STAND.zerklopft.push(b.id); }
-function speichere() {
-  if (window.__keinSpeichern) return;
-  try {
-    localStorage.setItem(SPEICHER, JSON.stringify(STAND));
-
-    // Zu Zschaus Zeit zugleich das Archiv für die Gegenwart (Museum, Händler) fortschreiben
-    if (GEINITZ) localStorage.setItem(ARCHIV.geinitzEigen, JSON.stringify(Object.values(STAND.vitrine).map(s => archivStufe(s, {finder: "H. B. Geinitz"}))));
-    else if (!HEUTE) sichereArchiv();
-  } catch (e) { /* privat-Modus: ohne Speichern */ }
-}
-// ----- Archiv für die Gegenwart (wie im 2D-Spiel) -----
-// Zschaus Vitrine kommt später ins Museum; was Zschau und Bindrich an Droop verkauft haben, taucht heute mit Fundort, Datum
-// und Finder wieder im Handel auf; Gekauftes (von den Brucharbeitern) und Droops unverkaufter Lagerbestand ohne Finder.
-const ARCHIV = {geinitzEigen: "plauenscher-grund-3d-geinitz-eigen", geinitz: "plauenscher-grund-3d-geinitz-sammlung", sammlung: "plauenscher-grund-3d-zschau-sammlung", droop: "plauenscher-grund-3d-droop-archiv", jahr: "plauenscher-grund-3d-zschau-jahr"};
-const archivStufe = (s, mehr) => Object.assign({m: s.m, q: s.q, bruch: s.bruch, art: s.art, variante: s.variante, begleiter: s.begleiter, baryt: !!s.baryt, falsch: !!s.falsch, datum: s.datum || "", herkunft: s.herkunft || ""}, mehr);
-function sichereArchiv() {
-  localStorage.setItem(ARCHIV.sammlung, JSON.stringify(Object.values(STAND.vitrine).map(s => archivStufe(s, {finder: sammlerVon(s)}))));
-  localStorage.setItem(ARCHIV.droop, JSON.stringify((STAND.droopVerkaeufe || []).concat(STAND.droopLager || [])));
-  localStorage.setItem(ARCHIV.jahr, String(jetzt().getFullYear()));
-  localStorage.setItem(ARCHIV.geinitz, JSON.stringify(STAND.geinitz || []));
-}
-function leseArchiv(schluessel, ersatz) { try { return JSON.parse(localStorage.getItem(schluessel) || "null") ?? ersatz; } catch (e) { return ersatz; } }
-/// Wer hat das Stück gesammelt? Eigene Funde: Zschau bis 1908, danach Bindrich; heute Juliane
-function sammlerVon(s) {
-  if (s.finder !== undefined) return s.finder;
-  if (s.herkunft !== "selbst") return "";
-  if (HEUTE) return "J. Ramm";
-  if (GEINITZ) return "H. B. Geinitz";
-  const j = +(/(d{4})s*$/.exec(s.datum || "") || [0, jetzt().getFullYear()])[1];
-  return j >= BINDRICH_AB ? "J. Bindrich" : "E. F. Zschau";
-}
-/// Verkauf an Droop merken: eigene Funde mit Finder, gekaufte ohne
-function merkeDroopVerkauf(s) {
-  if (HEUTE) return;
-  STAND.droopVerkaeufe = STAND.droopVerkaeufe || [];
-  STAND.droopVerkaeufe.push(archivStufe(s, {id: "droop-" + STAND.naechsteId++, finder: sammlerVon(s), verkauft: datumKurz()}));
-}
+function speichere() { if (window.__keinSpeichern) return; try { localStorage.setItem(SPEICHER, JSON.stringify(STAND)); } catch (e) { /* privat-Modus: ohne Speichern */ } }
 
 // ----- Was steckt in den Blöcken? Beim Bau ausgewürfelt, damit das Glitzern stimmt -----
 const GLITZER = [];
@@ -68,14 +30,11 @@ let GLITZER_MAT = null;
   const glitzerMat = GLITZER_MAT = new THREE.SpriteMaterial({map: stern, transparent: true, depthWrite: false});
   BLOECKE.forEach((b, i) => {
     b.voll = b.schlaege;
-    const r = zufallAus(saatAus(b.q.b.id) + b.nr * 7919), minerale = sammelMinerale(b.q.b), kluft = GEINITZ ? [] : (b.q.b.kluft || []).filter(m => MINERALE[m]);
+    const r = zufallAus(saatAus(b.q.b.id) + i * 7919), minerale = alleMinerale(b.q.b).filter(m => !MINERALE[m].fossil), kluft = (b.q.b.kluft || []).filter(m => MINERALE[m]);
     if (!minerale.length || r() > (b.gr > 0.7 ? 0.38 : 0.16)) return;
 
     // Meist ein Kluftmineral, sonst irgendeins aus dem Bruch; Qualität wie im 2D-Spiel
-    // In R und F liegen auch Plänerbrocken mit Versteinerungen (oben auf dem Syenit)
-    const fossil = (b.q.b.fossil || []).filter(m => MINERALE[m]);
-    if (GEINITZ && !fossil.length) return;
-    const liste = GEINITZ ? minerale : fossil.length && r() < 0.4 ? fossil : kluft.length && r() < 0.75 ? kluft : minerale;
+    const liste = kluft.length && r() < 0.75 ? kluft : minerale;
     b.fund = {m: liste[Math.floor(r() * liste.length)], q: zufallsQualitaet(r, b.gr > 1.2 ? 0.08 : 0)};
 
     // Jeder zweite Fund liegt offen: dann glitzert es oben am Block
@@ -141,15 +100,14 @@ function schlage(sanft) {
   const b = zielBlock();
   if (!b) { klack(false, sanft); return; }
   if (brauchtSchein(b.q)) { schwungBis = 0; meldung("Während der Schicht nur mit Erlaubnisschein – der Bruchmeister steht an der Arbeiterhütte (E).", 4); return; }
-  if (!verbraucheKraft(sanft)) { schwungBis = 0; meldung(`Du kannst den Fäustel kaum noch heben. Iss eine ${BROT} (B) oder ruh dich zu Hause aus.`, 4); return; }
+  if (!verbraucheKraft(sanft)) { schwungBis = 0; meldung("Du kannst den Fäustel kaum noch heben. Iss eine Bemme (B) oder ruh dich zu Hause aus.", 4); return; }
 
   b.schlaege -= sanft ? 0.5 : 1;
   b.letzterSanft = !!sanft;
   klack(b.schlaege <= 0, sanft);
   if (b.schlaege > 0) { meldung(sanft ? "Der Meißel setzt eine feine Kerbe …" : b.gr > 1.2 ? "Der Block gibt nicht nach – noch ein paar Schläge." : "Ein Riss läuft durch den Stein …", 2); return; }
 
-  // Block zerfällt: Instanz verschwinden lassen, Kollision lösen, Splitter fliegen; gemerkt, damit er auch später fehlt
-  merkeZerklopft(b);
+  // Block zerfällt: Instanz verschwinden lassen, Kollision lösen, Splitter fliegen
   b.weg = true; if (b.kasten) b.kasten.weg = true; if (b.glitzer) { scene.remove(b.glitzer); b.glitzer = null; }
   const m = new THREE.Matrix4(); m.makeScale(0, 0, 0); b.netz.setMatrixAt(b.index, m); b.netz.instanceMatrix.needsUpdate = true;
   const zahl = Math.min(8, 3 + Math.round(b.gr * 3));
@@ -167,7 +125,7 @@ function schlage(sanft) {
   // Fund herauslösen: mit dem Fäustel bricht oft eine Spitze ab, mit dem Meißel nicht
   const beschaedigt = !sanft && b.fund.q > 1 && Math.random() < 0.45;
   // Die Stufe fällt aus dem Block und liegt am Boden – aufheben mit der Hand
-  const stufe = Object.assign({id: STAND.naechsteId++, m: b.fund.m, q: b.fund.q - (beschaedigt ? 1 : 0), bruch: b.q.b.id, art: MINERALE[b.fund.m].fossil ? "fossil" : "kluft", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(b.fund.m, b.q.b));
+  const stufe = Object.assign({id: STAND.naechsteId++, m: b.fund.m, q: b.fund.q - (beschaedigt ? 1 : 0), bruch: b.q.b.id, art: "kluft", schmutzig: true, herkunft: "selbst", datum: datumKurz()}, fundZusatz(b.fund.m, b.q.b));
   const hinweis = beschaedigt ? "Mit dem Fäustel herausgeschlagen – dabei ist eine Kristallspitze abgebrochen. Mit dem Meißel (Rechtsklick) wäre das nicht passiert." : sanft ? "Mit dem Meißel sauber herausgelöst." : "Mit dem Fäustel herausgeschlagen – zum Glück ist alles heil geblieben.";
   STAND.abgelegt.push({s: stufe, x: b.x, z: b.z, y: b.q.sohle + 0.02, bruch: b.q.b.id, aktiv: b.q.b.aktiv, tag: tagNummer(), geprueft: tagNummer(), hinweis});
   speichere(); aktualisiereAbgelegt3D();
@@ -177,7 +135,7 @@ const datumKurz = () => { const d = jetzt(); return `${d.getDate()}.${d.getMonth
 
 // ----- Orte: zu Hause, bei Droop, am Wasser -----
 const gebaeudeNah = (name, r) => GEBAEUDE.some(g => g.name === name && Math.hypot(g.x - zschau.x, g.z - zschau.z) < r);
-const zuHause = () => DRINNEN.raum === "zuhause" || (GEINITZ && DRINNEN.raum === "museum") || (!DRINNEN.an && gebaeudeNah("Zuhause", 32));
+const zuHause = () => DRINNEN.raum === "zuhause" || (!DRINNEN.an && gebaeudeNah("Zuhause", 32));
 const beiDroop = () => DRINNEN.raum === "laden" || (!DRINNEN.an && gebaeudeNah("Carl Droop", 30));
 function droopOffen() { const d = jetzt(), h = d.getHours() + d.getMinutes() / 60; return d.getDay() !== 0 && h >= 8 && h < 18; }
 const amWasser = () => zuHause() || amFluss(zschau.x, zschau.z).d < TAL.bett + 4.5;
@@ -257,7 +215,6 @@ function wasche(s) {
 }
 /// In die Vitrine: je Fach das bessere Stück; das schwächere kommt zurück in den Rucksack
 function inVitrine(s) {
-  if (!HEUTE && !GEINITZ && MINERALE[s.m].fossil) { meldung(`Versteinerungen sammelt ${SPIELER()} nicht – die kauft Professor Geinitz (Museum, Isis-Abend). Bis dahin kann das Stück in die Sammelkiste.`, 6); return; }
   const schluessel = fachSchluessel(s), alt = STAND.vitrine[schluessel];
   if (alt && alt.q >= s.q) { meldung(`In der Vitrine liegt schon ${stufenTitel(alt)} aus ${s.bruch} mit ${alt.q} Sternen – dieses ist nicht besser. Leg es in die Sammelkiste.`, 5); return; }
   STAND.rucksack = STAND.rucksack.filter(x => x !== s);
@@ -274,14 +231,14 @@ function ausVitrine(s) {
 function inKiste(s) { STAND.rucksack = STAND.rucksack.filter(x => x !== s); STAND.kiste.push(s); nachAenderung(`${stufenTitel(s)} liegt jetzt in der Sammelkiste – zum Tauschen und Verkaufen.`); }
 function ausKiste(s) { if (!passtInRucksack(s)) return; STAND.kiste = STAND.kiste.filter(x => x !== s); STAND.rucksack.push(s); nachAenderung(""); }
 function verkaufe(s, liste) {
-  const preis = ankaufPreis(s); STAND.geld += preis; merkeDroopVerkauf(s);
+  const preis = ankaufPreis(s); STAND.geld += preis;
   if (liste === STAND.rucksack) STAND.rucksack = STAND.rucksack.filter(x => x !== s); else STAND.kiste = STAND.kiste.filter(x => x !== s);
   nachAenderung(`Droop nimmt ${stufenTitel(s)} für ${preis} ${WAEHRUNG_KURZ}${s.schmutzig ? " – „Gewaschen hätte ich mehr gegeben.“" : "."}`);
 }
 function zeigeHudRucksack() {
   const r = $("rucksack"); r.hidden = false;
   const q = !DRINNEN.an && bruchBereich(zschau.x, zschau.z), schein = q && q.b.aktiv && typeof BETREIBER_BEREIT !== "undefined" ? (hatErlaubnis(q) ? " · ✓ Schein" : istSchicht() ? " · ✗ kein Schein" : "") : "";
-  r.textContent = `🎒 ${STAND.rucksack.length} ${STAND.rucksack.length === 1 ? "Stufe" : "Stufen"} · ${komma(rucksackGewicht())} kg · ${komma(STAND.geld, 2)} ${WAEHRUNG_KURZ} · Kraft ${Math.max(0, Math.round(STAND.kraft ?? 100))} % · ${STAND.bemmen ?? 3} ${(STAND.bemmen ?? 3) === 1 ? BROT : BROTE}${schein}`;
+  r.textContent = `🎒 ${STAND.rucksack.length} ${STAND.rucksack.length === 1 ? "Stufe" : "Stufen"} · ${komma(rucksackGewicht())} kg · ${komma(STAND.geld, 2)} ${WAEHRUNG_KURZ} · Kraft ${Math.max(0, Math.round(STAND.kraft ?? 100))} % · ${STAND.bemmen ?? 3} Bemmen${schein}`;
 }
 zeigeHudRucksack();
 PANELE.push("rucksackPanel");

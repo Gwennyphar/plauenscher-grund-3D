@@ -4,30 +4,6 @@
 let saat = 1891;
 function zufall() { saat = (saat * 1664525 + 1013904223) >>> 0; return saat / 4294967296; }
 
-// ===================== Baujahr: für welches Jahr wird die Welt gebaut? =====================
-// Die Brüche fressen sich Jahr für Jahr in den Hang, Straße, Bahn und Tunnel kommen und gehen. Gebaut wird die Welt für das
-// Jahr des Spielstands; beim Saisonwechsel lädt das Spiel neu (siehe saisonSchritt). Test: ?jahr=1860
-const BAUJAHR = (() => {
-  if (HEUTE) return 2026;
-  if (GEINITZ) {
-    try { const s = JSON.parse(localStorage.getItem("plauenscher-grund-3d-geinitz") || "{}"), tag = Math.floor(((s.minuten || 0) + 390) / 1440); return Math.min(1875, 1871 + Math.floor(tag / 7)); } catch (e) { return 1871; }
-  }
-  if (param.has("jahr")) return +param.get("jahr");
-  try {
-    const s = JSON.parse(localStorage.getItem("plauenscher-grund-3d") || "{}"), tag = Math.floor(((s.minuten || 0) + 390) / 1440);
-    return Math.min(1921, 1891 + Math.floor(tag / 7));
-  } catch (e) { return 1891; }
-})();
-const STRASSE_AB = 1809;
-
-// Zerklopfte Blöcke bleiben weg – über alle Jahre bis in die Gegenwart (was Zschau und Bindrich liegen ließen, liegt heute noch da)
-const ZERKLOPFT = new Set();
-for (const schluessel of HEUTE ? ["plauenscher-grund-3d-geinitz", "plauenscher-grund-3d", "plauenscher-grund-3d-heute"] : GEINITZ ? ["plauenscher-grund-3d-geinitz"] : ["plauenscher-grund-3d-geinitz", "plauenscher-grund-3d"]) {
-  try { for (const id of JSON.parse(localStorage.getItem(schluessel) || "{}").zerklopft || []) ZERKLOPFT.add(id); } catch (e) { /* ohne Stand */ }
-}
-// Eigener, fester Zufall je Bruch: so liegen die Blöcke in jedem Jahr an derselben Stelle
-function festerZufall(text) { let x = 2166136261; for (const z of text) x = Math.imul(x ^ z.charCodeAt(0), 16777619); x >>>= 0; return () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296; }
-
 const canvas = $("c");
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -69,111 +45,32 @@ function amFluss(x, z) {
 // ===================== Gelände =====================
 // Querschnitt durchs Tal: Flussbett, flache Aue mit Straße und Bahn, steile Syenithänge, oben die Hochfläche
 const TAL = {bett: 8, aue: 40, hang: 115, hoch: 48};
-// Mühlen an der Weißeritz: das Mühlhaus steht am Hangfuß des Ufers gegenüber dem Kartenpunkt (so standen sie im Spiel immer).
-// Die Garnisonmühle (ehem. Militärmühle) steht am rechten Ufer, gegenüber den Begerbrüchen: bei ihr gilt die Seite des Kartenpunkts.
-const MUEHLEN = [["Bienertmühle", 51.0278, 13.7003, true], ["Königsmühle", 51.0236, 13.6990, false], ["Neumühle", 51.0228, 13.6944, false], ["Garnisonmühle", 51.0210, 13.6870, true, true]];
-function muehlLage(lat, lng, gross, amPunkt = false) {
-  const p = welt(lat, lng), f = amFluss(p.x, p.z), seite = amPunkt ? 1 : -1, nx = seite * (p.x - f.x) / (f.d || 1), nz = seite * (p.z - f.z) / (f.d || 1), tief = gross ? 6 : 4.5;
-  return {f, nx, nz, tief, x: f.x + nx * (TAL.aue - tief - 2), z: f.z + nz * (TAL.aue - tief - 2)};
-}
-
-// Am linken Ufer (in Flussrichtung, Seite des Ratssteinbruchs) gab es zu Zschaus Zeit weder Straße noch Bahn: dort reichen
-// die Brüche vorn bis an die Weißeritz. Die Straße kam erst später, als der Abbau tiefer in den Hang ging (heute).
-// Bis 1890 reicht der Fels am linken Ufer bis ans Wasser und die Brüche stehen ganz vorn an der Weißeritz. Ab 1891 weichen
-// Hangfuß und Brüche (Öffnung und Rückwand) Jahr für Jahr (je Saison) in den Hang zurück, bis 1921 auf den alten Rand der Aue. Um die Mühlen bleibt
-// die Aue wie sie war; steht vor einem Bruch eine Mühle, endet er wie bisher hinter ihr.
-const LINKS_BIS_ANS_WASSER = !HEUTE, UFER_RAND = TAL.bett + 3, UFER_RUECKZUG = [1890, 1921];
-function uferOeffnung() {
-  const [von, bis] = UFER_RUECKZUG, t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
-  return UFER_RAND + (TAL.aue - 4 - UFER_RAND) * t;
-}
-const MUEHL_HAEUSER = MUEHLEN.map(([, ...m]) => muehlLage(...m));
-// Breite der Aue an dieser Stelle: am linken Ufer bis 1890 nur ein Uferstreifen, um die Mühlen herum die volle Aue
-function aueBreite(x, z, f) {
-  if (!LINKS_BIS_ANS_WASSER || f.seite <= 0) return TAL.aue;
-  let breite = uferOeffnung() + 4;
-  for (const m of MUEHL_HAEUSER) {
-    const t = Math.max(0, Math.min(1, (Math.hypot(x - m.x, z - m.z) - 30) / 25));
-    breite = Math.max(breite, TAL.aue + (breite - TAL.aue) * t);
-  }
-  return breite;
-}
-// Bauplätze: um Wohnung, Droop und Museum ist der Hang eingeebnet, damit die Haustür auf dem Boden steht
-const BAUPLAETZE = [];
 function hoeheTal(x, z) {
-  let h = hoeheTalRoh(x, z);
-  for (const p of BAUPLAETZE) {
-    const d = Math.hypot(x - p.x, z - p.z);
-    if (d > p.r + 14) continue;
-
-    // Innen ganz eben, nach außen weich in den Hang übergehend
-    const t = d < p.r ? 1 : 1 - (d - p.r) / 14, s = t * t * (3 - 2 * t);
-    h += (p.h - h) * s;
-  }
-  return h;
-}
-function hoeheTalRoh(x, z) {
-  const f = amFluss(x, z), d = f.d, aue = aueBreite(x, z, f);
+  const f = amFluss(x, z), d = f.d;
   const rau = Math.sin(x * 0.031 + z * 0.017) * 2.2 + Math.sin(x * 0.083 - z * 0.061) * 0.9;
   if (d < TAL.bett) return -1.8 + (d / TAL.bett) * 1.3;
-  if (d < aue) return Math.max(0, (d - TAL.bett) / (aue - TAL.bett)) * 0.6;
-  if (d < TAL.hang) { const t = (d - aue) / (TAL.hang - aue), s = t * t * (3 - 2 * t); return 0.6 + s * TAL.hoch + rau * s; }
+  if (d < TAL.aue) return Math.max(0, (d - TAL.bett) / (TAL.aue - TAL.bett)) * 0.6;
+  if (d < TAL.hang) { const t = (d - TAL.aue) / (TAL.hang - TAL.aue), s = t * t * (3 - 2 * t); return 0.6 + s * TAL.hoch + rau * s; }
   return 0.6 + TAL.hoch + rau + Math.sin(x * 0.009) * 3;
-}
-// Plauen liegt oben auf der Hochfläche über dem Hang: Orte, die auf der Karte am Hang landen, rücken über die Talkante
-function aufHochflaeche(p, abstand = 18) {
-  const f = amFluss(p.x, p.z);
-  if (f.d >= TAL.hang + abstand) return p;
-  const ux = (p.x - f.x) / (f.d || 1), uz = (p.z - f.z) / (f.d || 1);
-  return {x: f.x + ux * (TAL.hang + abstand), z: f.z + uz * (TAL.hang + abstand)};
-}
-const STADT_ORTE = {};
-for (const [id, r] of [["zuhause", 11], ["dresden", 11], ["zwinger", 20]]) {
-  const o = ORTE.find(q => q.id === id);
-  if (!o) continue;
-
-  // Heute wohnt Juliane nahe Dölzschen
-  const p = aufHochflaeche(HEUTE && o.latHeute ? welt(o.latHeute, o.lngHeute) : welt(o.lat, o.lng)), h = hoeheTalRoh(p.x, p.z);
-  STADT_ORTE[id] = p;
-
-  BAUPLAETZE.push({x: p.x, z: p.z, r, h: Math.max(0.6, h)});
 }
 
 // Die Brüche: Gruben in den Hang, die Öffnung zur Aue, hinten und seitlich die Bruchwand.
 // Der Ratssteinbruch ist der größte, der Forsthausbruch groß; stillgelegte sind kleiner und verwachsen.
 const WAND = 8, ECKE = 5, STUFE = 12, STUFE_VOR = 1.6;
-// Vortrieb: Anfangs stand die Felswand fast vorn an der Aue (bis ans Gras), dann fraß sich der Bruch in den Hang.
-// [Beginn des großen Abbaus, Ende, Endtiefe in m]; die Tiefe wächst gleichmäßig von 22 m bis zur Endtiefe. Der Beginn liegt
-// so, dass man den Vortrieb in der Spielzeit sieht: der Ratssteinbruch ist 1871 gut 40 m tief, 1891 knapp 60 m, 1921 an die 80 m.
-// Die Begerbrüche (D) reichen am Ende bis an die Talkante – hohe Wände mit der Begerburg obendrauf.
-const ABBAU = {R: [1840, 1938, 92], F: [1840, 1930, 74], D1: [1850, 1930, 80], D2: [1850, 1925, 82], D3: [1850, 1930, 80], D4: [1850, 1930, 78], D5: [1850, 1930, 76], D6: [1850, 1932, 74],
-  G: [1855, 1932, 52], H: [1860, 1960, 54], L: [1860, 1960, 52], J1: [1850, 1930, 50], J2: [1850, 1932, 54], N: [1850, 1930, 46], C: [1860, 1932, 46], B: [1780, 1870, 34], K: [1760, 1860, 26], X: [1790, 1880, 34]};
-function abbauTiefe(id) {
-  const [von, bis, ende] = ABBAU[id] || [1850, 1930, 44], t = Math.max(0, Math.min(1, (BAUJAHR - von) / (bis - von)));
-  return Math.min(ende, 22 + (ende - 22) * t);
-}
 const BRUCH_ORTE = BRUECHE.map(b => {
   const p = welt(b.lat, b.lng), f = amFluss(p.x, p.z), ux = (p.x - f.x) / (f.d || 1), uz = (p.z - f.z) / (f.d || 1);
-  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, abbau = abbauTiefe(b.id), endTiefe = (ABBAU[b.id] || [0, 0, 44])[2];
-  const vorn = TAL.aue - 4, links = f.seite > 0;
-
-  // Mühle davor? Dann liegt ihr Haus quer zum Bruch innerhalb seiner Breite und vor seiner alten Öffnung
-  const muehleDavor = MUEHL_HAEUSER.some(m => { const dx = m.x - f.x, dz = m.z - f.z, a = dx * ux + dz * uz, s = -dx * uz + dz * ux; return a > 0 && a < vorn + 4 && Math.abs(s) < breite / 2 + 14; });
-  const offen = LINKS_BIS_ANS_WASSER && links && !muehleDavor ? uferOeffnung() : vorn, tiefe = abbau;
-  const mx = f.x + ux * (offen + tiefe / 2), mz = f.z + uz * (offen + tiefe / 2);
-
-  // Fester Bezugspunkt vorn in der Mitte (wandert nicht mit dem Vortrieb): daran hängen die Blöcke
-  return {b, x: mx, z: mz, ux, uz, breite, tiefe, abbau, links, endTiefe, grundBreite: breite, ox: f.x + ux * vorn, oz: f.z + uz * vorn, sohle: 1.0, fx: f.x, fz: f.z, offen, eingang: {x: f.x + ux * (offen + 2), z: f.z + uz * (offen + 2)}};
+  const breite = b.id === "R" ? 95 : b.id === "F" ? 70 : b.aktiv ? 48 : 34, tiefe = b.id === "R" ? 75 : b.id === "F" ? 60 : b.aktiv ? 44 : 32;
+  const vorn = TAL.aue - 4, mx = f.x + ux * (vorn + tiefe / 2), mz = f.z + uz * (vorn + tiefe / 2);
+  return {b, x: mx, z: mz, ux, uz, breite, tiefe, sohle: 1.0, eingang: {x: f.x + ux * (vorn + 2), z: f.z + uz * (vorn + 2)}};
 });
 // Der Bruch an der Königsmühle liegt nicht unten in der Aue, sondern am Forsthausbruch oben über dem Westausgang
-// des Felssporns, durch den heute der Straßentunnel führt. Seine Sohle liegt deshalb oben auf dem Sporn.
+// des alten Albertbahn-Tunnels (57 m, 1894/95 beim Streckenausbau abgetragen). Seine Sohle liegt deshalb auf dem Tunnelfels.
 {
-  const k = BRUCH_ORTE.find(q => q.b.id === "K"), vorn = 30;
-  k.breite = 30; k.tiefe = k.abbau = 26; k.sohle = 12.5;
+  const k = BRUCH_ORTE.find(q => q.b.id === "K"), f = amFluss(k.x, k.z), vorn = 30;
+  k.breite = 30; k.tiefe = 26; k.sohle = 12.5;
   const fuss = amFluss(k.eingang.x, k.eingang.z);
   k.x = fuss.x + k.ux * (vorn + k.tiefe / 2); k.z = fuss.z + k.uz * (vorn + k.tiefe / 2);
   k.eingang = {x: fuss.x + k.ux * (vorn + 2), z: fuss.z + k.uz * (vorn + 2)};
-  k.ox = fuss.x + k.ux * vorn; k.oz = fuss.z + k.uz * vorn; k.endTiefe = k.tiefe; k.offen = vorn;
 }
 
 // Liegen gleich große Brüche Wand an Wand (die Dölzschener D1–D6), sind sie längst zusammengewachsen: die Gruben werden so
@@ -181,46 +78,12 @@ const BRUCH_ORTE = BRUECHE.map(b => {
 // Nur bei gleicher Art, ähnlicher Größe und gleicher Sohle – der Ratssteinbruch und der kleine Bruch daneben bleiben getrennt.
 for (const q of BRUCH_ORTE) for (const o of BRUCH_ORTE) {
   if (o === q || o.b.aktiv !== q.b.aktiv || o.sohle !== q.sohle) continue;
-  const flaeche = (q.breite * q.abbau) / (o.breite * o.abbau);
+  const flaeche = (q.breite * q.tiefe) / (o.breite * o.tiefe);
   if (flaeche > 2 || flaeche < 0.5) continue;
 
   const {a, s} = bruchLokal(q, o.x, o.z), luecke = Math.abs(s) - (q.breite + o.breite) / 2;
   if (Math.abs(a) < 25 && luecke < 24) q.breite = Math.max(q.breite, Math.abs(s) + 2 * WAND + 14);
 }
-// Nach dem Zusammenwachsen sind manche Gruben breiter: liegt jetzt ein Mühlhaus darin, bleibt der Bruch hinter der Aue
-for (const q of BRUCH_ORTE) {
-  const vorn = TAL.aue - 4;
-  if (q.offen >= vorn || !MUEHL_HAEUSER.some(m => { const {a, s} = bruchLokal(q, m.x, m.z); return Math.abs(a) < q.tiefe / 2 + 10 && Math.abs(s) < q.breite / 2 + 10; })) continue;
-
-  q.offen = vorn; q.x = q.fx + q.ux * (vorn + q.tiefe / 2); q.z = q.fz + q.uz * (vorn + q.tiefe / 2);
-  q.eingang = {x: q.fx + q.ux * (vorn + 2), z: q.fz + q.uz * (vorn + 2)};
-}
-// Heute hat der Ratssteinbruch auch die Südwand weit zurückgebaut: Wo die Kristallkeller waren, ist nur noch Luft
-if (HEUTE) {
-  const R = BRUCH_ORTE.find(q => q.b.id === "R"), sued = R.ux > 0 ? 1 : -1, X = 11;
-  R.x += -R.uz * sued * X; R.z += R.ux * sued * X; R.breite += 2 * X;
-}
-// Die Begerburg steht oben an der Talkante, genau über der Rückwand der Begerbrüche (Bauplatz eingeebnet)
-const BEGERBURG = (() => {
-  const d2 = BRUCH_ORTE.find(q => q.b.id === "D2"), ab = d2.endTiefe - WAND + 10, x = d2.ox + d2.ux * ab, z = d2.oz + d2.uz * ab;
-  BAUPLAETZE.push({x, z, r: 8, h: hoeheTalRoh(x, z)});
-  return {x, z, ux: d2.ux, uz: d2.uz};
-})();
-// Heute liegt an den alten Wänden meterhoch Hangschutt und Geröll, zur Bruchmitte flach auslaufend.
-// Wo heute gearbeitet oder geklettert wird, ist der Fuß weitgehend geräumt; der Pläner-Bruch ist verfüllt.
-const SCHUTT_ANTEIL = {D2: 0.05, D3: 0.05, H: 0.15, L: 0.2, D1: 0.25, J2: 0.3, X: 1.6};
-function schuttHoehe(q, x, z, innen) {
-  if (!HEUTE) return 0;
-  const anteil = SCHUTT_ANTEIL[q.b.id] ?? 1, wand = Math.max(0, hoeheTal(x, z) - q.sohle);
-  const kopf = Math.min(15, wand * 0.34) * anteil, flach = Math.max(0, innen - 1.5) * 0.6;
-  const s = kopf - flach;
-  if (s <= 0) return 0;
-
-  // Unruhiger Schuttkegel: Rinnen und Buckel
-  return s * (0.88 + 0.12 * Math.sin(x * 0.37 + z * 0.23) * Math.sin(x * 0.11 - z * 0.29));
-}
-// Boden im Bruch: Sohle, heute plus Hangschutt
-const bruchBoden = (q, x, z) => q.sohle + schuttHoehe(q, x, z, bruchInnen(q, x, z));
 const bruchBereich = (x, z) => imBruch(x, z);
 
 // Liegt (x, z) in einem Bruch? Liegen zwei Gruben dicht beieinander, gilt die, in der man tiefer drin steht
@@ -253,8 +116,7 @@ function hoeheGelaende(x, z) {
   const h = hoeheTal(x, z), q = imBruch(x, z);
   if (!q) return h;
 
-  const innen = bruchInnen(q, x, z);
-  return innen < -4 ? h : Math.min(h, q.sohle + schuttHoehe(q, x, z, innen) + Math.sin(x * 0.4) * 0.15);
+  return bruchInnen(q, x, z) < -4 ? h : Math.min(h, q.sohle + Math.sin(x * 0.4) * 0.15);
 }
 // Höhe zum Gehen und Bauen: wo die Felswand steht, ist kein Durchkommen
 function hoehe(x, z) {
@@ -264,7 +126,7 @@ function hoehe(x, z) {
   const innen = bruchInnen(q, x, z);
   if (innen < wandVor(q, h) + 1 && WANDRASTER.has(wandSchluessel(x, z))) return Math.max(h, q.sohle + 2.5);
   if (innen < -1.5) return h;
-  return Math.min(h, q.sohle + schuttHoehe(q, x, z, innen) + Math.sin(x * 0.4) * 0.15);
+  return Math.min(h, q.sohle + Math.sin(x * 0.4) * 0.15);
 }
 
 const GELAENDE = {x0: -720, x1: 720, z0: -470, z1: 470, schritt: 4};
@@ -277,21 +139,15 @@ const GELAENDE = {x0: -720, x1: 720, z0: -470, z1: 470, schritt: 4};
 
     // Farbe: Flussbett, Wiese in der Aue, Syenitfels wo es steil ist, Wald am Hang, Felder oben, grauer Schutt in den Brüchen
     const steil = Math.abs(hoeheGelaende(x + 2, z) - hoeheGelaende(x - 2, z)) + Math.abs(hoeheGelaende(x, z + 2) - hoeheGelaende(x, z - 2)), q = imBruch(x, z), d = amFluss(x, z).d;
-    const schutt = q ? schuttHoehe(q, x, z, bruchInnen(q, x, z)) : 0;
     if (d < TAL.bett) c.setRGB(0.32, 0.3, 0.26);
-    else if (schutt > 0.8 && h < q.sohle + schutt + 0.6) {
-      // Hangschutt: graubraunes Geröll, stellenweise bemoost und mit Gras überzogen
-      const f = 0.85 + zufall() * 0.25, gruen = Math.sin(x * 0.21 + z * 0.17) + Math.sin(x * 0.07 - z * 0.13) + (zufall() - 0.5) * 0.8 > 0.3;
-      if (gruen) c.setRGB(0.27 * f, 0.34 * f, 0.18 * f); else c.setRGB(0.4 * f, 0.37 * f, 0.34 * f);
-    }
-    else if (q && h < q.sohle + 1.5) { const f = 0.92 + zufall() * 0.14, ak = q.b.aktiv && !HEUTE; c.setRGB((ak ? 0.58 : 0.36) * f, (ak ? 0.5 : 0.44) * f, (ak ? 0.45 : 0.3) * f); }
-    else if (steil > 3.2 || (q && q.b.aktiv && !HEUTE)) {
+    else if (q && h < q.sohle + 1.5) { const f = 0.92 + zufall() * 0.14; c.setRGB((q.b.aktiv ? 0.58 : 0.36) * f, (q.b.aktiv ? 0.5 : 0.44) * f, (q.b.aktiv ? 0.45 : 0.3) * f); }
+    else if (steil > 3.2 || (q && q.b.aktiv)) {
       // Syenit: rötlich-grau, unruhig, mit waagrechten Bändern (Abbausohlen, Klüfte); in stillgelegten Brüchen und am Naturhang grauer
       const band = 0.88 + 0.12 * Math.sin(h * 1.7) + (Math.sin(h * 5.3 + x * 0.2) > 0.85 ? -0.12 : 0), fleck = 0.9 + zufall() * 0.2;
-      const nahBruch = BRUCH_ORTE.some(o => o.b.aktiv && !HEUTE && Math.hypot(o.x - x, o.z - z) < o.breite);
+      const nahBruch = BRUCH_ORTE.some(o => o.b.aktiv && Math.hypot(o.x - x, o.z - z) < o.breite);
       c.setRGB((nahBruch ? 0.56 : 0.46) * band * fleck, (nahBruch ? 0.42 : 0.4) * band * fleck, (nahBruch ? 0.38 : 0.37) * band * fleck);
     }
-    else if (d < aueBreite(x, z, amFluss(x, z))) c.setRGB(0.38, 0.5, 0.26);
+    else if (d < TAL.aue) c.setRGB(0.38, 0.5, 0.26);
     else if (d < TAL.hang) c.setRGB(0.28, 0.4, 0.2);
     else c.setRGB(0.5 + zufall() * 0.06, 0.52, 0.3);
     farben.push(c.r, c.g, c.b);
@@ -390,7 +246,7 @@ function wandPfad(q) {
 }
 
 function felswand(q) {
-  const pfad = wandPfad(q), aktiv = q.b.aktiv && !HEUTE, fuss = q.sohle - 0.8;
+  const pfad = wandPfad(q), aktiv = q.b.aktiv, fuss = q.sohle - 0.8;
 
   // Platten längs der Wand: jede mit eigenem Vorsprung, eigener Neigung, eigenem Ton und Lagerfugen-Abstand
   const platten = []; for (let pos = 0; pos < pfad[pfad.length - 1].L + 6;) { const w = 2 + zufall() * 4.5; platten.push({von: pos, bis: pos + w, vor: zufall() * 1.4, neig: (zufall() - 0.5) * 0.03, ton: 0.84 + zufall() * 0.26, rost: zufall() < 0.18, nass: zufall() < 0.2, fuge: 3.5 + zufall() * 4, saat: zufall() * 1000, moos: zufall()}); pos += w; }
@@ -483,36 +339,17 @@ function felswand(q) {
     { const hx = p.x + p.nx * vor, hz = p.z + p.nz * vor, hr = r * 0.55; kasten(hx - hr, hx + hr, hz - hr, hz + hr); }
   }
 
-  // Lose Blöcke: je Bruch ein fester Satz über die ganze spätere Grube (gleicher Zufall in jedem Jahr). Es liegt nur, was schon
-  // freigesprengt ist, nicht im Hangschutt steckt und nicht zerklopft wurde – so liegen Zschaus übrige Blöcke heute noch da.
-  const S = q.breite / 2 - WAND, rz = festerZufall("bloecke-" + q.b.id), sBreit = q.grundBreite / 2 + 26, laenge = q.endTiefe - WAND;
-  const zahl = Math.round(laenge * sBreit * 2 / (q.b.aktiv ? 150 : 260));
-  for (let n = 0; n < zahl; n++) {
-    const ab = 3 + rz() * (laenge - 3), s = (rz() * 2 - 1) * sBreit, gr = 0.35 + rz() ** 2 * 2.1, t = 0.88 + rz() * 0.2;
-    const form = {sx: gr * (0.8 + rz() * 0.6), sy: gr * (0.55 + rz() * 0.4), sz: gr * (0.8 + rz() * 0.5), dreh: rz() * 6.3, art: Math.floor(rz() * 6)};
-    const x = q.ox + ab * q.ux - s * q.uz, z = q.oz + ab * q.uz + s * q.ux, id = q.b.id + ":" + n;
-    if (imBruch(x, z) !== q || ZERKLOPFT.has(id)) continue;
-    const innen = bruchInnen(q, x, z), vor = wandVor(q, hoeheTal(x, z)), schutt = schuttHoehe(q, x, z, innen);
-    if (innen < vor + 1 || schutt > gr * 0.7) continue;
-
+  // Lose Blöcke auf der Sohle, dichter an der Wand
+  const A = q.tiefe / 2 - WAND, S = q.breite / 2 - WAND, zahl = aktiv ? Math.round(q.breite * q.tiefe / 160) : 10;
+  for (let n = 0, versuche = 0; n < zahl && versuche < zahl * 20; versuche++) {
+    const a = -q.tiefe / 2 + 3 + zufall() * (A + q.tiefe / 2 - 3), s = (zufall() * 2 - 1) * S, x = q.x + a * q.ux - s * q.uz, z = q.z + a * q.uz + s * q.ux, innen = bruchInnen(q, x, z), vor = wandVor(q, hoeheTal(x, z));
+    if (innen < vor + 1 || (innen > vor + 10 && zufall() < 0.6)) continue;
     // Jeder Block ist einzeln zerklopfbar (siehe BLOECKE); ab knapp einem halben Meter kommt man nicht hindurch
-    const block = {q, id, nr: n, x, z, y: q.sohle + schutt + gr * (schutt > 0 ? 0.15 : 0.3), gr, ...form, farbe: [(aktiv ? 0.66 : 0.5) * t, (aktiv ? 0.5 : 0.47) * t, (aktiv ? 0.45 : 0.4) * t]};
+    const gr = 0.35 + zufall() ** 2 * 2.1, t = 0.88 + zufall() * 0.2;
+    const block = {q, x, z, y: q.sohle + gr * 0.3, gr, sx: gr * (0.8 + zufall() * 0.6), sy: gr * (0.55 + zufall() * 0.4), sz: gr * (0.8 + zufall() * 0.5), dreh: zufall() * 6.3, art: Math.floor(zufall() * 6), farbe: [(aktiv ? 0.66 : 0.5) * t, (aktiv ? 0.5 : 0.47) * t, (aktiv ? 0.45 : 0.4) * t]};
     block.schlaege = Math.max(1, Math.round(gr * 3)); block.kasten = gr > 0.4 ? kasten(x - gr * 0.75, x + gr * 0.75, z - gr * 0.75, z + gr * 0.75) : null;
     BLOECKE.push(block);
-  }
-
-  // Heute: Geröll auf dem Hangschutt (nur Zierde, nicht zerklopfbar)
-  if (HEUTE) for (let i = 0; i < pfad.length; i += 3) {
-    const p = pfad[i];
-    if (kopf[i] < fuss + 4) continue;
-    for (let j = 0; j < 2; j++) {
-      const t = 2 + zufall() * 12, x = p.x + p.nx * t, z = p.z + p.nz * t;
-      if (imBruch(x, z) !== q) continue;
-      const sch = schuttHoehe(q, x, z, bruchInnen(q, x, z));
-      if (sch < 0.6) continue;
-      const gr = 0.25 + zufall() ** 2 * 1.1, bg = brocken(gr, gr * 0.65, gr * (0.8 + zufall() * 0.4));
-      bg.translate(x, q.sohle + sch + gr * 0.15, z); sammle(faerbe(bg, 0.5, 0.47, 0.43), FELS);
-    }
+    n++;
   }
 
   // In Betrieb: gestapelte Werksteine (Quader) nahe der Ausfahrt
@@ -545,7 +382,7 @@ const BLOCK_NETZE = BLOCK_FORMEN.map((geo, v) => {
   netz.count = liste.length; scene.add(netz); return netz;
 });
 
-// ===================== Weißeritz, Straße, Bahn, Brücken =====================
+// ===================== Weißeritz, Straße, Albertbahn, Brücken =====================
 // Brücken (echte Lagen ungefähr): beim Felsenkeller, an der Neumühle, an der Garnisonmühle, vor Potschappel
 const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(51.0225, 13.6946), breite: 4}, {...welt(51.0212, 13.6862), breite: 5, stein: true}, {...welt(51.0186, 13.6772), breite: 4}];
 {
@@ -556,7 +393,7 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
     g.rotateX(-Math.PI / 2); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate((a.x + b.x) / 2, -0.55, (a.z + b.z) / 2); sammle(g, wasser);
   }
 
-  // Straße (Tharandter Straße) und heute die Bahn folgen dem Fluss in der Aue
+  // Straße (Tharandter Straße) am einen Ufer, die Albertbahn am anderen; beide folgen dem Fluss in der Aue
   const strasse = new THREE.MeshLambertMaterial({color: 0x9a8c72}), schotter = new THREE.MeshLambertMaterial({color: 0x6a645c}), schiene = new THREE.MeshLambertMaterial({color: 0x3a3836}), schwelle = new THREE.MeshLambertMaterial({color: 0x4a3828});
   const band = (abstand, breite, y, mat) => {
     for (let i = 0; i + 1 < FLUSS.length; i++) {
@@ -565,17 +402,12 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
       g.translate((a.x + b.x) / 2 + nx * abstand, y, (a.z + b.z) / 2 + nz * abstand); sammle(g, mat);
     }
   };
-  // Die Straße durch den Grund gibt es erst ab 1809, am rechten Ufer. Das linke Ufer gehört zu Zschaus Zeit den Brüchen (bis
-  // ans Wasser); eine Bahn gibt es im Spiel nur heute. Heute führt die Straße links durch den Tunnel am Forsthaus, die Bahn rechts.
-  const seiteStrasse = HEUTE ? -22 : 18, seiteBahn = 18;
-  if (BAUJAHR >= STRASSE_AB) band(seiteStrasse, HEUTE ? 7 : 6, 0.62, HEUTE ? new THREE.MeshLambertMaterial({color: 0x56565a}) : strasse);
-  if (HEUTE) {
-    band(seiteBahn, 4.2, 0.63, schotter);
-    for (const s of [-0.72, 0.72]) band(seiteBahn + s, 0.12, 0.72, schiene);
-    for (let i = 0; i + 1 < FLUSS.length; i++) {
-      const a = FLUSS[i], b = FLUSS[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
-      for (let t = 0; t < l; t += 1.2) { const g = new THREE.BoxGeometry(2.4, 0.1, 0.25); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate(a.x + (b.x - a.x) * t / l + nx * seiteBahn, 0.66, a.z + (b.z - a.z) * t / l + nz * seiteBahn); sammle(g, schwelle); }
-    }
+  band(18, 6, 0.62, strasse);
+  band(-22, 4.2, 0.63, schotter);
+  for (const s of [-0.72, 0.72]) band(-22 + s, 0.12, 0.72, schiene);
+  for (let i = 0; i + 1 < FLUSS.length; i++) {
+    const a = FLUSS[i], b = FLUSS[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+    for (let t = 0; t < l; t += 1.2) { const g = new THREE.BoxGeometry(2.4, 0.1, 0.25); g.rotateY(Math.atan2(b.x - a.x, b.z - a.z)); g.translate(a.x + (b.x - a.x) * t / l + nx * -22, 0.66, a.z + (b.z - a.z) * t / l + nz * -22); sammle(g, schwelle); }
   }
 
   // Brücken über die Weißeritz: dort kommt man ans andere Ufer
@@ -602,17 +434,14 @@ const BRUECKEN = [{...welt(51.0233, 13.7011), breite: 6, stein: true}, {...welt(
     for (const s of [-1, 1]) sammle(lege(new THREE.ExtrudeGeometry(bruestung, {depth: 0.4, bevelEnabled: false}), s > 0 ? w / 2 - 0.4 : -w / 2), brueckenStein);
   });
 }
-// ===================== Der Felssporn am Forsthaus (heute Straßentunnel) =====================
-// Ein Syenitsporn reicht bis an die Weißeritz; oben auf ihm liegt der Bruch an der Königsmühle. Heute führt die Straße
-// in einem Tunnel (hier verdichtet gut 30 m) hindurch, zu Zschaus Zeit ist er ungebohrt.
+// ===================== Der alte Albertbahn-Tunnel am Forsthaus =====================
+// 57 m lang (hier verdichtet gut 30 m), 1855 mit der Bahn gebaut, 1894/95 beim Streckenausbau abgetragen. Er führt die Bahn
+// durch einen Felssporn; oben auf dem Sporn, über dem Westausgang, liegt der Bruch an der Königsmühle.
 const TUNNEL = (() => {
   const k = BRUCH_ORTE.find(q => q.b.id === "K"), f = amFluss(k.eingang.x, k.eingang.z);
   let tx = f.tx, tz = f.tz; if (tx < 0) { tx = -tx; tz = -tz; }
   let nx = -tz, nz = tx; if (nx * k.ux + nz * k.uz < 0) { nx = -nx; nz = -nz; }
-  // Zu Zschaus Zeit ein ungebohrter Sporn (keine Bahn am linken Ufer), heute ein Straßentunnel durch den Sporn
-  const art = HEUTE ? "strasse" : "keiner";
-  const r = art === "strasse" ? 4.3 : 2.9;
-  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58, art, r, halb: r - 0.5, offen: art === "strasse"};
+  return {x: f.x, z: f.z, tx, tz, nx, nz, von: -14, lang: 32, gleis: 22, bis: 58};
 })();
 // Querschnitt des Sporns (Abstand vom Fluss → Höhe): steil an der Weißeritz, oben fast eben, hinten in den Hang
 // Am Fluss bleibt ein schmaler Uferpfad frei (bis 12 m vom Fluss), dort kommt man zu Fuß am Sporn vorbei
@@ -622,16 +451,16 @@ function spornHoehe(d) { for (let i = 1; i < SPORN.length; i++) if (d <= SPORN[i
 // Steht (x, z) auf dem Sporn? Dann dessen Höhe (oder die Gleissohle im Tunnel), sonst null
 function spornBoden(x, z) {
   const {l, d} = tunnelLage(x, z);
-  if (l < TUNNEL.von || l > TUNNEL.von + TUNNEL.lang || d < SPORN[0][0] || d > TUNNEL.bis) return null;
-  if (TUNNEL.offen && Math.abs(d - TUNNEL.gleis) < TUNNEL.halb) return 0.62;
+  if (l < TUNNEL.von || l > TUNNEL.von + TUNNEL.lang || d < 12.5 || d > TUNNEL.bis) return null;
+  if (Math.abs(d - TUNNEL.gleis) < 2.5) return 0.62;
   return Math.max(spornHoehe(d), hoeheTal(x, z));
 }
-const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return TUNNEL.offen && l >= TUNNEL.von && l <= TUNNEL.von + TUNNEL.lang && Math.abs(d - TUNNEL.gleis) < TUNNEL.halb + 0.1; };
+const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return l >= TUNNEL.von && l <= TUNNEL.von + TUNNEL.lang && Math.abs(d - TUNNEL.gleis) < 2.6; };
 {
   const T = TUNNEL, form = new THREE.Shape(), loch = new THREE.Path();
   form.moveTo(SPORN[0][0], SPORN[0][1]); for (const [d, h] of SPORN.slice(1)) form.lineTo(d, h); form.lineTo(T.bis, -0.5); form.closePath();
   const bogen = (p, r, rand) => { p.moveTo(T.gleis - r, 0.4); p.lineTo(T.gleis - r, 4.4); p.absarc(T.gleis, 4.4, r, Math.PI, 0, true); p.lineTo(T.gleis + r, 0.4); p.closePath(); };
-  if (T.offen) { bogen(loch, T.r); form.holes.push(loch); }
+  bogen(loch, 2.9); form.holes.push(loch);
 
   // Querschnitt (d, Höhe) entlang des Gleises ausziehen und in die Welt drehen
   const lege = (geo, von) => {
@@ -684,7 +513,7 @@ const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return TUNNEL.offe
       }
       for (let i = 0; i < spalten - 1; i++) for (let k = 0; k < N; k++) {
         const a = i * (N + 1) + k, b = (i + 1) * (N + 1) + k, md = (p2[a * 3] - T.x) * T.nx + (p2[a * 3 + 2] - T.z) * T.nz, my = p2[a * 3 + 1];
-        if (T.offen && Math.abs(md + 0.4 - T.gleis) < T.r + 1.9 && my < T.r + 5.5) continue;    // Platz fürs Portal
+        if (Math.abs(md + 0.4 - T.gleis) < 4.8 && my < 8.4) continue;    // Platz fürs Sandsteinportal
         i2.push(a, b, b + 1, a, b + 1, a + 1);
       }
       const g2 = new THREE.BufferGeometry();
@@ -693,15 +522,13 @@ const imTunnel = (x, z) => { const {l, d} = tunnelLage(x, z); return TUNNEL.offe
     }
   }
 
-  // Röhre innen dunkel (berußt), Portale aus Sandstein mit Bogen; heute Beton
-  if (T.offen) {
-    const roehre = new THREE.Shape(); bogen(roehre, T.r - 0.02); const innen = new THREE.Path(); bogen(innen, T.r - 0.2); roehre.holes.push(innen);
-    scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(roehre, {depth: T.lang, bevelEnabled: false, curveSegments: 10}), T.von), new THREE.MeshLambertMaterial({color: HEUTE ? 0x8a8984 : 0x2a2624, side: THREE.DoubleSide})));
-    const portal = new THREE.Shape(); const pb = T.r + 1.7, ph = T.r + 5.7; portal.moveTo(T.gleis - pb, 0); portal.lineTo(T.gleis - pb, ph); portal.lineTo(T.gleis + pb, ph); portal.lineTo(T.gleis + pb, 0); portal.closePath();
-    const tor = new THREE.Path(); bogen(tor, T.r); portal.holes.push(tor);
-    const sand = new THREE.MeshLambertMaterial({color: HEUTE ? 0xa8a6a0 : 0xc4ac86, side: THREE.DoubleSide});
-    for (const von of [T.von - 0.7, T.von + T.lang - 0.1]) scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(portal, {depth: 0.8, bevelEnabled: false, curveSegments: 10}), von), sand));
-  }
+  // Röhre innen dunkel (berußt), Portale aus Sandstein mit Bogen
+  const roehre = new THREE.Shape(); bogen(roehre, 2.88); const innen = new THREE.Path(); bogen(innen, 2.7); roehre.holes.push(innen);
+  scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(roehre, {depth: T.lang, bevelEnabled: false, curveSegments: 10}), T.von), new THREE.MeshLambertMaterial({color: 0x2a2624, side: THREE.DoubleSide})));
+  const portal = new THREE.Shape(); portal.moveTo(T.gleis - 4.6, 0); portal.lineTo(T.gleis - 4.6, 8.6); portal.lineTo(T.gleis + 4.6, 8.6); portal.lineTo(T.gleis + 4.6, 0); portal.closePath();
+  const tor = new THREE.Path(); bogen(tor, 2.9); portal.holes.push(tor);
+  const sand = new THREE.MeshLambertMaterial({color: 0xc4ac86, side: THREE.DoubleSide});
+  for (const von of [T.von - 0.7, T.von + T.lang - 0.1]) scene.add(new THREE.Mesh(lege(new THREE.ExtrudeGeometry(portal, {depth: 0.8, bevelEnabled: false, curveSegments: 10}), von), sand));
 }
 
 // Auf einer Brücke? Dann die Höhe des Wegs dort (Bogen steigt zur Mitte), sonst null
@@ -725,9 +552,9 @@ function fassade(grund) {
 const RAHMEN = new THREE.MeshLambertMaterial({color: 0xe8e0d0}), SOHLBANK = new THREE.MeshLambertMaterial({color: 0xb8ac94});
 const GLAS = new THREE.MeshPhongMaterial({color: 0x2a3038, shininess: 80, specular: 0x8899aa});
 const GLAS_HELL = new THREE.MeshPhongMaterial({color: 0x2a3038, shininess: 80, specular: 0x8899aa, emissive: 0xffc878, emissiveIntensity: 0}); FENSTER_MAT.push(GLAS_HELL);
-function fenster(matrix, b, h, innen = null, glasMat = null) {
+function fenster(matrix, b, h) {
   const r = new THREE.BoxGeometry(b + 0.16, h + 0.16, 0.08); r.translate(0, 0, 0.04); r.applyMatrix4(matrix); sammle(r, RAHMEN);
-  const hellZufall = zufall() < 0.4, g = new THREE.PlaneGeometry(b, h); g.translate(0, 0, 0.085); g.applyMatrix4(matrix); sammle(g, glasMat || (innen ? innenMaterial(innen) : hellZufall ? GLAS_HELL : GLAS));
+  const g = new THREE.PlaneGeometry(b, h); g.translate(0, 0, 0.085); g.applyMatrix4(matrix); sammle(g, zufall() < 0.4 ? GLAS_HELL : GLAS);
   const kreuz = new THREE.BoxGeometry(0.06, h, 0.03); kreuz.translate(0, 0, 0.1); kreuz.applyMatrix4(matrix); sammle(kreuz, RAHMEN);
   const quer = new THREE.BoxGeometry(b, 0.06, 0.03); quer.translate(0, h * 0.18, 0.1); quer.applyMatrix4(matrix); sammle(quer, RAHMEN);
   const s = new THREE.BoxGeometry(b + 0.3, 0.07, 0.2); s.translate(0, -h / 2 - 0.1, 0.1); s.applyMatrix4(matrix); sammle(s, SOHLBANK);
@@ -735,265 +562,85 @@ function fenster(matrix, b, h, innen = null, glasMat = null) {
 const PUTZ = [fassade("#d8ccb4"), fassade("#e2d6bc"), fassade("#cbb79a")], ZIEGEL = fassade("#8a4a34"), SANDSTEIN = fassade("#c8b088");
 const DACH = new THREE.MeshLambertMaterial({color: 0x5a3a30}), SCHIEFER = new THREE.MeshLambertMaterial({color: 0x3a3c42}), SYENIT = new THREE.MeshLambertMaterial({color: 0x7a5c54});
 
-// ----- Durchsichtige Fenster: hinter der Scheibe ein gemalter Raum mit Tiefe (Interior Mapping) -----
-// Wohnung, Droop, Museum und Felsenkeller: Der Strahl vom Auge durch die Scheibe trifft Boden, Decke, Seitenwände oder die
-// Rückwand eines gedachten Raums dahinter; die Rückwand ist ein Bild des Raums (Vitrine, Regal, Stammtisch …).
-const INNEN_MATS = [], INNEN_STILE = {};
-function maleInnen(stil, g, w, h) {
-  const rechteck = (f, x, y, b, hh) => { g.fillStyle = f; g.fillRect(x, y, b, hh); };
-  const stufen = (x, y, b, n) => { for (let i = 0; i < n; i++) { const sx = x + (i + 0.5) * b / n; g.fillStyle = "#6a5050"; g.beginPath(); g.ellipse(sx, y - 5, 11, 6, 0, 0, 7); g.fill(); g.fillStyle = ["#d8d0e8", "#b890e0", "#e8a070", "#f0ece0", "#c8a44a"][i % 5]; g.beginPath(); g.moveTo(sx - 5, y - 8); g.lineTo(sx, y - 20); g.lineTo(sx + 5, y - 8); g.fill(); } };
-  const person = (x, y, s, f) => { g.fillStyle = f; g.beginPath(); g.arc(x, y - 52 * s, 11 * s, 0, 7); g.fill(); g.fillRect(x - 15 * s, y - 40 * s, 30 * s, 40 * s); };
-  if (stil === "zuhause") {
-    rechteck(HEUTE ? "#f2f0ea" : "#d8ccb0", 0, 0, w, h);
-    if (!HEUTE) { g.fillStyle = "rgba(140,70,60,.35)"; for (let x = 10; x < w; x += 28) for (let y = 10; y < h; y += 40) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } }
-    rechteck(HEUTE ? "#eeeeea" : "#6a4a30", 150, 40, 200, 200); rechteck(HEUTE ? "#2a2e36" : "#3a2a22", 160, 50, 180, 150);
-    for (let i = 0; i < 3; i++) { rechteck(HEUTE ? "#fff6e8" : "#8a9aa8", 160, 98 + i * 50, 180, 3); stufen(165, 98 + i * 50, 170, 5); }
-    rechteck(HEUTE ? "#9a9a9c" : "#6a4a30", 380, 150, 110, 8); rechteck(HEUTE ? "#9a9a9c" : "#4a3220", 385, 158, 6, 70); rechteck(HEUTE ? "#9a9a9c" : "#4a3220", 478, 158, 6, 70);
-    if (HEUTE) rechteck("#4a6a7a", 20, 175, 110, 55); else rechteck("#5a3a28", 30, 120, 70, 110);
-  }
-  if (stil === "laden") {
-    rechteck("#cfc0a0", 0, 0, w, h);
-    for (let i = 0; i < 3; i++) { rechteck("#5a3e26", 40, 70 + i * 50, 430, 6); stufen(50, 70 + i * 50, 410, 7); }
-    if (!HEUTE) person(256, 205, 1.1, "#2a2a30");
-    rechteck("#5a3e26", 60, 200, 390, 56); rechteck("#7a5a3a", 55, 196, 400, 6);
-  }
-  if (stil === "museum") {
-    rechteck("#e4dcc8", 0, 0, w, h); rechteck("#2a3a4a", 180, 30, 150, 36);
-    for (let i = 0; i < 4; i++) { const x = 20 + i * 124; rechteck("#5a4632", x, 170, 100, 80); rechteck("rgba(220,240,255,.35)", x, 120, 100, 50); stufen(x + 5, 170, 90, 2); }
-  }
-  if (stil === "felsenkeller") {
-    rechteck("#c8b48c", 0, 0, w, h); rechteck("#8a6a4a", 0, 0, w, 20);
-    for (let i = 0; i < 4; i++) person(130 + i * 80, 190, 1, ["#2a2a30", "#3a3428", "#2e3240", "#4a3a2a"][i]);
-    rechteck("#6a4a2c", 90, 180, 330, 12); for (let i = 0; i < 5; i++) rechteck("#e8d8a0", 115 + i * 65, 162, 12, 18);
-    g.fillStyle = "#6a4a2c"; g.beginPath(); g.ellipse(460, 210, 34, 40, 0, 0, 7); g.fill();
-    rechteck("#ffe0a0", 230, 20, 50, 10);
-  }
-}
-function innenMaterial(stil) {
-  if (INNEN_STILE[stil]) return INNEN_STILE[stil];
-  const bild = leinwand(512, 256, (g, w, h) => maleInnen(stil, g, w, h)); bild.colorSpace = THREE.NoColorSpace;
-  const farben = {zuhause: HEUTE ? [0xf2f0ea, 0xc8a878, 0xf8f8f4] : [0xd8ccb0, 0x8a6240, 0xe8e0cc], laden: [0xcfc0a0, 0x6a4e34, 0xe8e0cc], museum: [0xe4dcc8, 0x9a8a72, 0xf0ece0], felsenkeller: [0xc8b48c, 0x5a4430, 0xe0d4b8]}[stil];
-  const farbe = (hex) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {bild: {value: bild}, wand: {value: farbe(farben[0])}, boden: {value: farbe(farben[1])}, decke: {value: farbe(farben[2])}, hell: {value: 0.8}, warm: {value: 0}},
-    vertexShader: `varying vec2 vUv; varying vec3 vWelt; varying vec3 vNormale;
-      void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; vNormale = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform sampler2D bild; uniform vec3 wand, boden, decke; uniform float hell, warm; varying vec2 vUv; varying vec3 vWelt; varying vec3 vNormale;
-      void main() {
-        vec3 n = normalize(vNormale), oben = vec3(0.0, 1.0, 0.0), t = normalize(cross(oben, n));
-        vec3 V = normalize(vWelt - cameraPosition), d = vec3(dot(V, t), dot(V, oben), max(-dot(V, n), 0.001));
-        vec3 p = vec3(vUv.x, vUv.y * 1.45, 0.0), lo = vec3(-1.3, -1.2, 0.0), hi = vec3(2.3, 2.0, 3.6);
-        vec3 tt = vec3(d.x > 0.0 ? (hi.x - p.x) / d.x : (lo.x - p.x) / d.x, d.y > 0.0 ? (hi.y - p.y) / d.y : (lo.y - p.y) / d.y, hi.z / d.z);
-        float tm = min(tt.x, min(tt.y, tt.z)); vec3 h = p + d * tm; vec3 farbe;
-        if (tm == tt.z) farbe = texture2D(bild, (h.xy - lo.xy) / (hi.xy - lo.xy)).rgb * 0.95;
-        else if (tm == tt.y) farbe = d.y < 0.0 ? boden * (0.85 + 0.15 * step(0.5, fract(h.z * 1.5))) : decke * 0.78;
-        else farbe = wand * 0.62;
-        farbe *= hell * (1.0 - 0.3 * h.z / hi.z);
-        farbe = mix(farbe, farbe * vec3(1.15, 0.95, 0.7), warm);
-        float spiegel = pow(1.0 - abs(dot(V, n)), 3.0);
-        gl_FragColor = vec4(mix(farbe, vec3(0.72, 0.8, 0.88), 0.06 + 0.35 * spiegel), 1.0);
-      }`
-  });
-  INNEN_STILE[stil] = mat; INNEN_MATS.push(mat);
-  return mat;
-}
-
-// ----- Echte Durchblicke (wie in der Garnison): Wohnung, Droop, Museum und Felsenkeller -----
-// Die Räume liegen weit draußen (teil4e/teil4i). Durch die Erdgeschossfenster sieht man trotzdem den echten Raum: Eine zweite
-// Kamera steht, umgerechnet vom Haus in den Raum, an der passenden Stelle und malt das Bild in eine Textur, die das Fenster
-// zeigt (Bildschirmkoordinaten, daher stimmt die Perspektive). Von innen umgekehrt: die Welt draußen. Siehe teil4m_fenster.js.
-// Wo das eine Durchblick-Fenster sitzt: seite 0 = vorn (Tür), 3 = links; px längs der Wand (in der Wohnung wie das alte Fenster)
-const PORTAL_FENSTER = {zuhause: {seite: 3, px: -0.5}, laden: {seite: 0, px: -2.2}, museum: {seite: 0, px: -3.6}, felsenkeller: {seite: 0, px: -3}};
-const PORTALE = {}, PORTAL_BILD = new THREE.WebGLRenderTarget(16, 16, {type: THREE.HalfFloatType});
-function portalMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {bild: {value: PORTAL_BILD.texture}, aufl: {value: new THREE.Vector2(1, 1)}, an: {value: 0}},
-    vertexShader: `varying vec3 vWelt; varying vec3 vNormale;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; vNormale = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform sampler2D bild; uniform vec2 aufl; uniform float an; varying vec3 vWelt; varying vec3 vNormale;
-      void main() {
-        vec3 farbe = an > 0.5 ? texture2D(bild, gl_FragCoord.xy / aufl).rgb : vec3(0.025, 0.03, 0.04);
-        float spiegel = pow(1.0 - abs(dot(normalize(vWelt - cameraPosition), normalize(vNormale))), 3.0);
-        gl_FragColor = vec4(mix(farbe, vec3(0.45, 0.55, 0.65), 0.04 + 0.3 * spiegel), 1.0);
-        #include <colorspace_fragment>
-      }`
-  });
-}
-
-// Haus mit Satteldach, ausgerichtet nach dreh; Fenster in Weltgröße (eine Kachel = 4 m). innen: Stil des Raums hinter den Fenstern.
-// portal: Name des echten Raums dahinter (Tür dann immer vorn, Erdgeschossfenster als Durchblick)
-function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH, innen = null, portal = null) {
+// Haus mit Satteldach, ausgerichtet nach dreh; Fenster in Weltgröße (eine Kachel = 4 m)
+function haus(x, z, b, t, wand, first, dreh, mat, dach = DACH) {
   const h = Math.min(hoehe(x - b / 2, z), hoehe(x + b / 2, z), hoehe(x, z - t / 2), hoehe(x, z + t / 2)) - 0.5;
   const box = new THREE.BoxGeometry(b, wand + 0.5, t), uv = box.attributes.uv;
   for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k, br = f < 2 ? t : b; uv.setXY(i, uv.getX(i) * br / 8, uv.getY(i) * wand / 8); }
   box.translate(0, h + (wand + 0.5) / 2, 0); box.rotateY(dreh); box.translate(x, 0, z); sammle(box, mat);
   const form = new THREE.Shape([new THREE.Vector2(-t / 2 - 0.4, 0), new THREE.Vector2(t / 2 + 0.4, 0), new THREE.Vector2(0, first)]);
   const d = new THREE.ExtrudeGeometry(form, {depth: b + 0.6, bevelEnabled: false}); d.rotateY(Math.PI / 2); d.translate(-(b + 0.6) / 2, h + wand + 0.5, 0); d.rotateY(dreh); d.translate(x, 0, z); sammle(d, dach);
-  hausKaesten(x, z, b, t, dreh);
+  const r = Math.max(b, t) / 2 * Math.max(Math.abs(Math.cos(dreh)), Math.abs(Math.sin(dreh)));
+  kasten(x - r, x + r, z - r, z + r);
 
-  // Die Tür kommt an die Seite, vor der der Boden am tiefsten liegt (am Hang sonst oben im Giebel)
+  // Fenster an allen vier Seiten, je Geschoss eine Reihe; vorn unten bleibt Platz für die Tür
   const seiten = [[b, t / 2, 0], [b, t / 2, Math.PI], [t, b / 2, Math.PI / 2], [t, b / 2, -Math.PI / 2]];
-  let tuerSeite = 0, tuerBoden = Infinity;
-  const P = portal ? (PORTALE[portal] = {x, z, y: h + 0.5, dreh, fenster: [], mat: portalMaterial()}) : null;
-  seiten.forEach(([breite, abstand, winkel], seite) => {
-    const bx = x + Math.sin(dreh + winkel) * (abstand + 1.5), bz = z + Math.cos(dreh + winkel) * (abstand + 1.5), bh = hoehe(bx, bz) + (seite === 0 ? (portal ? -1000 : -0.3) : 0);
-    if (bh < tuerBoden) { tuerBoden = bh; tuerSeite = seite; }
-  });
-
-  // Fenster an allen vier Seiten, je Geschoss eine Reihe; neben der Tür unten bleibt Platz
-  if (portal) tuerBoden = hoehe(x + Math.sin(dreh) * (t / 2 + 1.5), z + Math.cos(dreh) * (t / 2 + 1.5));
   seiten.forEach(([breite, abstand, winkel], seite) => {
     const n = Math.max(1, Math.floor((breite - 1.2) / 2.6)), schritt = breite / n;
     for (let geschoss = 0; h + 0.5 + 1.0 + geschoss * 3 + 2.2 < h + wand + 0.3; geschoss++) for (let i = 0; i < n; i++) {
       const px = -breite / 2 + schritt * (i + 0.5);
-      if (seite === tuerSeite && geschoss === 0 && Math.abs(px) < 1.3) continue;
+      if (seite === 0 && geschoss === 0 && Math.abs(px) < 1.3) continue;
       const m = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(dreh + winkel)).multiply(new THREE.Matrix4().makeTranslation(px, h + 0.5 + 1.9 + geschoss * 3, abstand));
-
-      // Häuser mit echtem Raum dahinter haben unten nur das eine Durchblick-Fenster (siehe unten)
-      if (P && geschoss === 0) continue;
-      fenster(m, 1.0, 1.45, innen);
+      fenster(m, 1.0, 1.45);
     }
   });
 
-  // Das eine Erdgeschossfenster mit echtem Durchblick, an derselben Stelle wie im Raum (Wohnung: linke Wand wie früher,
-  // sonst vorn links neben der Tür); Lage im Haus merken für das Gegenstück im Raum
-  if (P) {
-    const lage = PORTAL_FENSTER[portal] || {seite: 0, px: -b / 4}, [, abstand, winkel] = seiten[lage.seite];
-    const m = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(dreh + winkel)).multiply(new THREE.Matrix4().makeTranslation(lage.px, h + 0.5 + 1.9, abstand));
-    P.fenster.push({px: lage.px, abstand, winkel}); fenster(m, 1.0, 1.45, null, P.mat);
-  }
-
-  // Haustür mit Sandsteinstufe, ebenerdig; liegt der Boden davor tiefer, führen Stufen hinauf
-  const [, abstand, winkel] = seiten[tuerSeite], tw = dreh + winkel, nx = Math.sin(tw), nz = Math.cos(tw);
-  const schwelle = h + 0.5, boden = Math.min(tuerBoden, schwelle);
-  const tuer = new THREE.BoxGeometry(1.3, 2.4, 0.14); tuer.translate(0, schwelle + 1.2, abstand + 0.05); tuer.rotateY(tw); tuer.translate(x, 0, z); sammle(tuer, TUER);
-  const stufen = Math.max(1, Math.ceil((schwelle - boden) / 0.3));
-  for (let i = 0; i < stufen; i++) { const s = new THREE.BoxGeometry(1.9, 0.3, 0.45); s.translate(0, schwelle - 0.15 - i * 0.3, abstand + 0.22 + i * 0.45); s.rotateY(tw); s.translate(x, 0, z); sammle(s, TUER_STEIN); }
-  return {x, z, h, wand, tuer: {x: x + nx * (abstand + 0.1), z: z + nz * (abstand + 0.1), y: schwelle + 1.6, nx, nz}};
+  // Haustür mit Sandsteinstufe an der Vorderseite (lokal +z), Oberlicht darüber
+  const nx = Math.sin(dreh), nz = Math.cos(dreh), boden = hoehe(x + nx * (t / 2 + 1.5), z + nz * (t / 2 + 1.5));
+  const tuer = new THREE.BoxGeometry(1.3, 2.4, 0.14); tuer.translate(0, Math.max(h + 0.5, boden) + 1.45, t / 2 + 0.05); tuer.rotateY(dreh); tuer.translate(x, 0, z); sammle(tuer, TUER);
+  const stufe = new THREE.BoxGeometry(1.9, 0.3, 0.7); stufe.translate(0, Math.max(h + 0.5, boden) + 0.1, t / 2 + 0.35); stufe.rotateY(dreh); stufe.translate(x, 0, z); sammle(stufe, TUER_STEIN);
+  return {x, z, h, wand, tuer: {x: x + nx * (t / 2 + 0.1), z: z + nz * (t / 2 + 0.1), y: Math.max(h + 0.5, boden) + 1.4, nx, nz}};
 }
-
-// Kollision eines gedrehten Hauses: in Streifen zerlegt, damit vor der Tür kein unsichtbarer Kasten steht
-function hausKaesten(x, z, b, t, dreh) {
-  const c = Math.cos(dreh), s = Math.sin(dreh);
-  const ecken = [[-b / 2, -t / 2], [b / 2, -t / 2], [b / 2, t / 2], [-b / 2, t / 2]].map(([lx, lz]) => [x + lx * c + lz * s, z - lx * s + lz * c]);
-  const xs = ecken.map(e => e[0]), x0 = Math.min(...xs), x1 = Math.max(...xs);
-  if (Math.abs(s) < 0.02 || Math.abs(c) < 0.02) { const zs = ecken.map(e => e[1]); kasten(x0, x1, Math.min(...zs), Math.max(...zs)); return; }
-  const n = Math.max(2, Math.ceil((x1 - x0) / 0.3));
-  for (let i = 0; i < n; i++) {
-    const xa = x0 + (x1 - x0) * i / n, xb = x0 + (x1 - x0) * (i + 1) / n;
-    let za = Infinity, zb = -Infinity;
-    for (let k = 0; k < 4; k++) {
-      const p = ecken[k], q = ecken[(k + 1) % 4];
-
-      // Ecken im Streifen
-      if (p[0] >= xa && p[0] <= xb) { za = Math.min(za, p[1]); zb = Math.max(zb, p[1]); }
-
-      // Kanten, die die Streifengrenzen schneiden
-      for (const gx of [xa, xb]) if ((p[0] - gx) * (q[0] - gx) < 0) { const zz = p[1] + (q[1] - p[1]) * (gx - p[0]) / (q[0] - p[0]); za = Math.min(za, zz); zb = Math.max(zb, zz); }
-    }
-    if (za < zb) kasten(xa, xb, za, zb);
-  }
-}
-const BRUCHSTEIN = new THREE.MeshLambertMaterial({color: 0x9a8070, map: FELS_KORN}), TUER = new THREE.MeshLambertMaterial({color: 0x4e3422}), TUER_STEIN = new THREE.MeshLambertMaterial({color: 0xb8a888});
+const TUER = new THREE.MeshLambertMaterial({color: 0x4e3422}), TUER_STEIN = new THREE.MeshLambertMaterial({color: 0xb8a888});
 const flussDreh = (x, z) => { const f = amFluss(x, z); return Math.atan2(f.tx, f.tz) + Math.PI / 2; };
 
 // Mühlräder drehen sich in der Weißeritz
-const MUEHLRAEDER = [], MUEHLGRABEN = new THREE.MeshPhongMaterial({color: 0x4a6470, specular: 0x8aa0aa, shininess: 50});
-function muehle(name, lat, lng, gross, amPunkt) {
-  const {f, nx, nz, x, z, tief} = muehlLage(lat, lng, gross, amPunkt), dreh = Math.atan2(f.tx, f.tz) + Math.PI / 2;
-  // Das Mühlhaus steht am Hangfuß, davor der Mühlgraben mit dem Rad; oben und unten mündet er in die Weißeritz
-  const graben = TAL.aue - tief * 2 - 4.5;
-  {
-    const lang = 44, gx = f.x + nx * graben, gz = f.z + nz * graben, wasser = MUEHLGRABEN;
-    const g = new THREE.PlaneGeometry(lang, 2.6); g.rotateX(-Math.PI / 2); g.rotateY(dreh + Math.PI / 2); g.translate(gx, 0.25, gz); sammle(g, wasser);
-    for (const ende of [-1, 1]) {
-      const ex = gx + f.tx * ende * lang / 2, ez = gz + f.tz * ende * lang / 2, mx = f.x + f.tx * ende * (lang / 2 + 8), mz = f.z + f.tz * ende * (lang / 2 + 8), l = Math.hypot(ex - mx, ez - mz);
-      const s = new THREE.PlaneGeometry(2.6, l + 2); s.rotateX(-Math.PI / 2); s.rotateY(Math.atan2(ex - mx, ez - mz)); s.translate((ex + mx) / 2, 0.22, (ez + mz) / 2); sammle(s, wasser);
-    }
-  }
+const MUEHLRAEDER = [];
+function muehle(name, lat, lng, gross) {
+  const p = welt(lat, lng), f = amFluss(p.x, p.z), nx = -f.tz * f.seite, nz = f.tx * f.seite, dreh = Math.atan2(f.tx, f.tz) + Math.PI / 2;
+  const x = f.x + nx * (TAL.bett + 8), z = f.z + nz * (TAL.bett + 8);
   haus(x, z, gross ? 22 : 14, gross ? 12 : 9, gross ? 12 : 8, 5, dreh, gross ? ZIEGEL : PUTZ[1], gross ? SCHIEFER : DACH);
   if (gross) { const s = new THREE.CylinderGeometry(0.9, 1.2, 24, 10); s.translate(x + nx * -6, hoehe(x, z) + 12, z + nz * -6); sammle(s, ZIEGEL); }
-  const rad = new THREE.Group(); rad.position.set(f.x + nx * graben, 1.6, f.z + nz * graben); rad.rotation.y = dreh + Math.PI / 2; scene.add(rad);
+  const rad = new THREE.Group(); rad.position.set(f.x + nx * (TAL.bett - 1), 1.2, f.z + nz * (TAL.bett - 1)); rad.rotation.y = dreh + Math.PI / 2; scene.add(rad);
   const holz = new THREE.MeshLambertMaterial({color: 0x4a3a28});
   for (const s of [-0.9, 0.9]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.12, 6, 20), holz); ring.position.z = s; rad.add(ring); }
   for (let i = 0; i < 12; i++) { const sch = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.0, 1.9), holz); const a = i / 12 * Math.PI * 2; sch.position.set(Math.cos(a) * 2.8, Math.sin(a) * 2.8, 0); sch.rotation.z = a; rad.add(sch); }
   MUEHLRAEDER.push(rad);
   return {name, x, z};
 }
-const GEBAEUDE = [], BAUMFREI = [];
+const GEBAEUDE = [];
 {
   // Mühlen an der Weißeritz
-  GEBAEUDE.push(...MUEHLEN.map(m => muehle(...m)));
+  GEBAEUDE.push(muehle("Bienertmühle", 51.0278, 13.7003, true), muehle("Königsmühle", 51.0236, 13.6990, false), muehle("Neumühle", 51.0228, 13.6944, false), muehle("Garnisonmühle", 51.0210, 13.6870, true));
 
   // Felsenkeller: Brauerei im Grund, Ziegelbau mit Schornstein
   const fk = ORTE.find(o => o.id === "felsenkeller"), pf = welt(fk.lat, fk.lng), dfk = flussDreh(pf.x, pf.z);
-  const fkHaus = haus(pf.x, pf.z, 11.5, 8.5, 10, 4, dfk, ZIEGEL, SCHIEFER, "felsenkeller", "felsenkeller"); haus(pf.x + 16, pf.z + 6, 12, 10, 7, 4, dfk, PUTZ[0]);
+  const fkHaus = haus(pf.x, pf.z, 26, 14, 10, 4, dfk, ZIEGEL, SCHIEFER); haus(pf.x + 16, pf.z + 6, 12, 10, 7, 4, dfk, PUTZ[0]);
   { const s = new THREE.CylinderGeometry(1, 1.4, 28, 10); s.translate(pf.x - 10, hoehe(pf.x, pf.z) + 14, pf.z - 6); sammle(s, ZIEGEL); }
   GEBAEUDE.push({name: "Felsenkeller", x: pf.x, z: pf.z, tuer: fkHaus.tuer});
 
   // Dresden-Plauen: Zschaus Wohnung, die Mineralienhandlung Droop, ein paar Häuser drumherum; das Museum im Zwinger
-  for (const id of ["zuhause", "dresden"]) { const p = STADT_ORTE[id], hs = id === "zuhause" ? haus(p.x, p.z, 9.5, 7.5, 9, 4.5, 0.3, PUTZ[2], DACH, "zuhause", "zuhause") : haus(p.x, p.z, 8.5, 6.5, 9, 4, 0.3, PUTZ[0], DACH, "laden", "laden"); GEBAEUDE.push({name: id === "zuhause" ? "Zuhause" : "Carl Droop", x: p.x, z: p.z, tuer: hs.tuer}); }
-  for (let i = 0; i < 22; i++) { const p = STADT_ORTE.zuhause, x = p.x - 60 + zufall() * 150, z = p.z - 50 + zufall() * 70; if (amFluss(x, z).d > TAL.hang + 6 && !GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 18)) haus(x, z, 10 + zufall() * 6, 9, 8 + zufall() * 4, 4, 0.3 + (zufall() - 0.5) * 0.3, PUTZ[i % 3]); }
-  { const p = STADT_ORTE.zwinger, zw = haus(p.x, p.z, 14.5, 9.5, 9, 5, 0, SANDSTEIN, SCHIEFER, "museum", "museum"); const kuppel = new THREE.SphereGeometry(5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); kuppel.translate(p.x, hoehe(p.x, p.z) + 15, p.z); sammle(kuppel, SCHIEFER); GEBAEUDE.push({name: "Museum im Zwinger", x: p.x, z: p.z, tuer: zw.tuer}); }
+  for (const id of ["zuhause", "dresden"]) { const o = ORTE.find(q => q.id === id), p = welt(o.lat, o.lng), hs = haus(p.x, p.z, 14, 11, 10, 5, 0.3, id === "zuhause" ? PUTZ[2] : PUTZ[0]); GEBAEUDE.push({name: id === "zuhause" ? "Zuhause" : "Carl Droop", x: p.x, z: p.z, tuer: hs.tuer}); }
+  for (let i = 0; i < 22; i++) { const o = ORTE.find(q => q.id === "zuhause"), p = welt(o.lat, o.lng), x = p.x - 60 + zufall() * 150, z = p.z - 50 + zufall() * 70; if (amFluss(x, z).d > TAL.aue + 6 && !GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 18)) haus(x, z, 10 + zufall() * 6, 9, 8 + zufall() * 4, 4, 0.3 + (zufall() - 0.5) * 0.3, PUTZ[i % 3]); }
+  { const o = ORTE.find(q => q.id === "zwinger"), p = welt(o.lat, o.lng), zw = haus(p.x, p.z, 30, 14, 9, 6, 0, SANDSTEIN, SCHIEFER); const kuppel = new THREE.SphereGeometry(5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2); kuppel.translate(p.x, hoehe(p.x, p.z) + 15, p.z); sammle(kuppel, SCHIEFER); GEBAEUDE.push({name: "Museum im Zwinger", x: p.x, z: p.z, tuer: zw.tuer}); }
 
   // Begerburg: Otto Begers Burgvilla oben über seinen Brüchen, mit Turm
-  // Sie steht an der Talkante über der Rückwand der Begerbrüche; je weiter der Abbau voranschreitet, desto näher rückt die Wand heran
-  { const {x, z, ux, uz} = BEGERBURG, h = hoehe(x, z), dreh = Math.atan2(ux, uz);
-    haus(x, z, 16, 12, 9, 5, dreh, SANDSTEIN, SCHIEFER);
-
-    // Runder Bergfried an der Talseite mit Zinnenkranz, daneben ein Treppenturm mit Spitzhelm
-    const tx = x - ux * 7 - uz * 6, tz = z - uz * 7 + ux * 6, th = hoehe(tx, tz) - 1;
-    const turm = new THREE.CylinderGeometry(3.2, 3.5, 21, 14); turm.translate(tx, th + 10.5, tz); sammle(meterUv(turm), SANDSTEIN);
-    const kranz = new THREE.CylinderGeometry(3.7, 3.4, 1.0, 14); kranz.translate(tx, th + 21.2, tz); sammle(kranz, SANDSTEIN);
-    for (let i = 0; i < 10; i++) { const w = i / 10 * Math.PI * 2, zinne = new THREE.BoxGeometry(1.0, 1.1, 0.6); zinne.rotateY(w); zinne.translate(tx + Math.sin(w) * 3.4, th + 22.2, tz + Math.cos(w) * 3.4); sammle(zinne, SANDSTEIN); }
-    for (const hh of [8, 13, 17.5]) { const fe = new THREE.BoxGeometry(0.6, 1.2, 0.1); fe.translate(0, 0, 3.32); fe.rotateY(dreh + Math.PI); fe.translate(tx, th + hh, tz); sammle(fe, GLAS); }
-    const sx = x + uz * 8.5, sz = z - ux * 8.5, sh = hoehe(sx, sz) - 1;
-    const stiege = new THREE.CylinderGeometry(1.6, 1.7, 15, 10); stiege.translate(sx, sh + 7.5, sz); sammle(stiege, SANDSTEIN);
-    const helm = new THREE.ConeGeometry(2.1, 4.5, 10); helm.translate(sx, sh + 17.2, sz); sammle(helm, SCHIEFER);
-    kasten(tx - 3.4, tx + 3.4, tz - 3.4, tz + 3.4); kasten(sx - 1.7, sx + 1.7, sz - 1.7, sz + 1.7);
-    GEBAEUDE.push({name: "Begerburg", x, z}); BAUMFREI.push({x, z, r: 22}); }
+  { const d1 = BRUCH_ORTE.find(q => q.b.id === "D1"), x = d1.x + d1.ux * 75, z = d1.z + d1.uz * 75, h = hoehe(x, z);
+    haus(x, z, 16, 12, 9, 5, 0, SANDSTEIN, SCHIEFER);
+    const turm = new THREE.CylinderGeometry(3, 3.2, 18, 12); turm.translate(x + 8, h + 9, z - 5); sammle(turm, SANDSTEIN);
+    const helm = new THREE.ConeGeometry(3.8, 6, 12); helm.translate(x + 8, h + 21, z - 5); sammle(helm, SCHIEFER);
+    GEBAEUDE.push({name: "Begerburg", x, z}); }
 
   // Dörfer oben auf der Hochfläche: Dölzschen über den Begerbrüchen, Coschütz auf der anderen Seite
   for (const [lat, lng] of [[51.0205, 13.6885], [51.0175, 13.6960]]) { const p = welt(lat, lng); for (let i = 0; i < 9; i++) { const x = p.x + (zufall() - 0.5) * 80, z = p.z + (zufall() - 0.5) * 50; if (amFluss(x, z).d > TAL.hang + 8 && !imBruch(x, z)) haus(x, z, 9 + zufall() * 5, 8, 6 + zufall() * 2, 4, zufall() * 3, PUTZ[i % 3]); } }
 
   // Felsen: Jungfernsprung und Hoher Stein, Syenitklippen am Talrand
-  for (const id of ["jungfernsprung"]) {
+  for (const id of ["jungfernsprung", "hoherstein"]) {
     const o = ORTE.find(q => q.id === id), p = welt(o.lat, o.lng), f = amFluss(p.x, p.z), x = f.x + (p.x - f.x) / (f.d || 1) * (TAL.aue + 6), z = f.z + (p.z - f.z) / (f.d || 1) * (TAL.aue + 6);
     const g = new THREE.CylinderGeometry(3, 8, 26, 9, 4); const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) * (1 + Math.sin(i * 1.7) * 0.18), pos.getY(i), pos.getZ(i) * (1 + Math.cos(i * 2.3) * 0.18));
     g.computeVertexNormals(); g.translate(x, hoehe(x, z) + 12, z); sammle(g, SYENIT); kasten(x - 6, x + 6, z - 6, z + 6);
     GEBAEUDE.push({name: o.name, x, z});
-  }
-
-  // Hoher Stein: Syenitriffe an der oberen Talkante über dem Felsenkeller, eine alte Brandungsklippe des Kreidemeeres.
-  // Darauf „Frohbergs Burg“ (1864, Schmiedemeister Frohberg): zwölf Meter hoher Bruchsteinturm mit Zinnen, Plattform auf 9,5 m
-  {
-    const o = ORTE.find(q => q.id === "hoherstein"), p = welt(o.lat, o.lng), f = amFluss(p.x, p.z), ux = (p.x - f.x) / (f.d || 1), uz = (p.z - f.z) / (f.d || 1);
-    const kante = TAL.hang - 16, x = f.x + ux * kante, z = f.z + uz * kante, oben = hoehe(f.x + ux * (TAL.hang + 4), f.z + uz * (TAL.hang + 4));
-    const fels = new THREE.MeshLambertMaterial({vertexColors: true, map: FELS_KORN, flatShading: true});
-
-    // Die Klippe: gestaffelte Felsriffe, die aus dem Hang treten und oben über die Kante ragen
-    for (let i = 0; i < 21; i++) {
-      const reihe = Math.floor(i / 7), quer = (i % 7 - 3) * 5 + (streu(i * 3.1) - 0.5) * 3, vor = -10 + reihe * 8 + (streu(i * 5.3) - 0.5) * 5, gr = 4 + streu(i * 7.7) * 3;
-      const bx = x + ux * vor - uz * quer, bz = z + uz * vor + ux * quer, hoch = Math.max(10, oben - hoehe(bx, bz) + 7 - Math.abs(i % 7 - 3) * 1.8 - reihe * 1.5);
-      const g = faerbe(brocken(gr, hoch / 2, gr * 0.7), 0.62, 0.48, 0.45); g.rotateY(streu(i) * 6); g.translate(bx, hoehe(bx, bz) + hoch / 2 - 1, bz);
-      sammle(g, fels); kasten(bx - gr * 0.7, bx + gr * 0.7, bz - gr * 0.7, bz + gr * 0.7);
-    }
-
-    // Der Turm oben auf dem Riff
-    const tx = x + ux * 19, tz = z + uz * 19, tb = hoehe(tx, tz), seite = 4.2, dreh = Math.atan2(ux, uz);
-    const turm = new THREE.BoxGeometry(seite, 12, seite); turm.translate(0, 6, 0); turm.rotateY(dreh); turm.translate(tx, tb, tz); meterUv(turm); sammle(turm, BRUCHSTEIN);
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) {
-      if (i % 2) continue;
-      const zinne = new THREE.BoxGeometry(0.8, 0.9, 0.5), a = -seite / 2 + 0.4 + i * (seite - 0.8) / 3;
-      zinne.translate(a, 12.45, seite / 2 - 0.25); zinne.rotateY(dreh + k * Math.PI / 2); zinne.translate(tx, tb, tz); sammle(zinne, BRUCHSTEIN);
-    }
-    const kranz = new THREE.BoxGeometry(seite + 0.5, 0.35, seite + 0.5); kranz.translate(0, 9.5, 0); kranz.rotateY(dreh); kranz.translate(tx, tb, tz); sammle(kranz, BRUCHSTEIN);
-    const tuer = new THREE.BoxGeometry(1.0, 2.1, 0.1); tuer.translate(0, 1.05, seite / 2 + 0.03); tuer.rotateY(dreh + Math.PI); tuer.translate(tx, tb, tz); sammle(tuer, TUER);
-    for (const hh of [4, 7.5]) { const fe = new THREE.BoxGeometry(0.5, 0.9, 0.1); fe.translate(0, hh, seite / 2 + 0.03); fe.rotateY(dreh); fe.translate(tx, tb, tz); sammle(fe, GLAS); }
-    kasten(tx - 2.6, tx + 2.6, tz - 2.6, tz + 2.6);
-    GEBAEUDE.push({name: o.name, x: tx, z: tz, kante: {x, z, ux, uz}});
-    BAUMFREI.push({x, z, r: 34});
   }
   verschmelze();
 }
@@ -1009,9 +656,9 @@ const GEBAEUDE = [], BAUMFREI = [];
     const x = GELAENDE.x0 + zufall() * (GELAENDE.x1 - GELAENDE.x0), z = GELAENDE.z0 + zufall() * (GELAENDE.z1 - GELAENDE.z0), d = amFluss(x, z).d, br = imBruch(x, z);
     if (spornBoden(x, z) !== null) continue;
     if (br && bruchInnen(br, x, z) > -3 && bruchInnen(br, x, z) < wandVor(br, hoeheTal(x, z)) + 3) continue;
-    if (d < aueBreite(x, z, amFluss(x, z)) + 2 || (br && br.b.aktiv && !HEUTE) || GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 16) || BAUMFREI.some(p => Math.hypot(p.x - x, p.z - z) < p.r)) continue;
+    if (d < TAL.aue + 2 || (br && br.b.aktiv) || GEBAEUDE.some(gb => Math.hypot(gb.x - x, gb.z - z) < 16)) continue;
     if (d > TAL.hang + 20 && zufall() < 0.85) continue;
-    const birke = br && (!br.b.aktiv || HEUTE), hoch = birke ? 7 + zufall() * 4 : 6 + zufall() * 7, r = birke ? 1.6 : 2 + zufall() * 1.6, h = hoehe(x, z);
+    const birke = br && !br.b.aktiv, hoch = birke ? 7 + zufall() * 4 : 6 + zufall() * 7, r = birke ? 1.6 : 2 + zufall() * 1.6, h = hoehe(x, z);
     q.identity(); v.set(x, h + hoch / 2, z); s.set(1, hoch, 1); stamm.setMatrixAt(k, m.compose(v, q, s));
     v.set(x, h + hoch + r * 0.5, z); s.set(r, r * 1.2, r); krone.setMatrixAt(k, m.compose(v, q, s));
     krone.setColorAt(k, farbe.setRGB(birke ? 0.45 : 0.22 + zufall() * 0.08, birke ? 0.58 : 0.36 + zufall() * 0.1, birke ? 0.3 : 0.16));
