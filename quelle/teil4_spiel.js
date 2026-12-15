@@ -2,17 +2,20 @@
 // ===================== Zeit und Kalender =====================
 // Wie im 2D-Spiel laufen 2 Spielminuten je Sekunde. Zschaus erste Saison beginnt Montag, den 4. Mai 1891, früh am Morgen.
 const MINUTEN_JE_SEKUNDE = 2;
-const ZEIT = {start: new Date(1891, 4, 4, 6, 30), minuten: 0};
+const ZEIT = {start: new Date(HEUTE ? 2026 : GEINITZ ? 1871 : 1891, 4, 4, 6, 30), minuten: 0};
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Sonnabend"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 // Sammelsaison wie im 2D-Spiel: jedes Jahr sieben Spieltage ab Anfang Mai, dann ruhen die Brüche bis zum nächsten Mai.
 // Zschau sammelt bis 1908, ab 1909 führt Johannes Bindrich die Sammlung weiter, bis zur Saison 1921.
-const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = 1921;
+const SAISON_TAGE = 7, ZSCHAU_ENDE = 1908, BINDRICH_AB = 1909, HIST_ENDE = HEUTE ? 9999 : GEINITZ ? 1875 : 1921;
 const jahrVonTag = (n) => Math.min(HIST_ENDE, ZEIT.start.getFullYear() + Math.floor(n / SAISON_TAGE));
 function datumVonTag(n) { return new Date(jahrVonTag(n), 4, 4 + (jahrVonTag(n) === HIST_ENDE ? n - (HIST_ENDE - ZEIT.start.getFullYear()) * SAISON_TAGE : n % SAISON_TAGE)); }
 function jetzt() { const n = tagNummer(), d = datumVonTag(n); d.setMinutes(Math.round(ZEIT.minuten + 6.5 * 60 - n * 1440)); return d; }
-const istBindrich = () => jetzt().getFullYear() >= BINDRICH_AB;
-const anrede = () => istBindrich() ? "Herr Bindrich" : "Herr Professor";
+const istBindrich = () => !HEUTE && jetzt().getFullYear() >= BINDRICH_AB;
+const anrede = () => HEUTE ? "Frau Ramm" : istBindrich() ? "Herr Bindrich" : "Herr Professor";
+// Wer gerade sammelt (für Meldungen), und wie das Pausenbrot heißt
+const SPIELER = () => HEUTE ? "Juliane" : GEINITZ ? "Geinitz" : istBindrich() ? "Bindrich" : "Zschau";
+const BROT = "Bemme", BROTE = "Bemmen";   // auch heute: in Dresden ist das Pausenbrot die Bemme
 const uhrStunden = () => { const d = jetzt(); return d.getHours() + d.getMinutes() / 60; };
 const tagNummer = () => Math.floor((ZEIT.minuten + 6.5 * 60) / 1440);
 function zeitText() {
@@ -59,6 +62,14 @@ function setzeLicht() {
   sonne.target.position.copy(camera.position);
   sonne.color.setRGB(1, 0.85 + 0.15 * tag, 0.7 + 0.3 * tag);
   for (const m of FENSTER_MAT) m.emissiveIntensity = nachtFaktor > 0.6 ? 0.9 : nachtFaktor * 0.5;
+  for (const m of INNEN_MATS) { m.uniforms.hell.value = 0.8 + nachtFaktor * 0.15; m.uniforms.warm.value = nachtFaktor * 0.6; }
+
+  // Im Kristallkeller ist es dunkel, nur am Spalt fällt etwas Tageslicht herein
+  if (DRINNEN.raum === "keller") {
+    const licht = Math.max(0, 1 - (KELLER.z + 5.8 - camera.position.z) / 4) * tag;
+    himmelLicht.intensity = 0.03 + 0.5 * licht; sonne.intensity = 0;
+    scene.background.setRGB(0.01, 0.01, 0.012); scene.fog.color.setRGB(0.01, 0.008, 0.008); scene.fog.near = 3; scene.fog.far = 28;
+  }
 }
 
 // ===================== Zschau zu Fuß =====================
@@ -74,7 +85,7 @@ addEventListener("keydown", (e) => {
   // M öffnet und schließt die Karte (nicht im Startbild); Esc schließt sie auch
   if (e.code === "KeyM" && $("start").hidden) { if ($("kartenPanel").hidden) zeigeKarte(); else schliesse(); }
   if (e.code === "Escape" && !$("kartenPanel").hidden) schliesse();
-  if (e.code === "KeyL") { zschau.lampe = !zschau.lampe; meldung(zschau.lampe ? (istBindrich() ? "Die Karbidlampe zischt und brennt." : "Die Öllampe brennt.") : "Lampe aus."); }
+  if (e.code === "KeyL") { zschau.lampe = !zschau.lampe; meldung(zschau.lampe ? (HEUTE ? "Die Stirnlampe ist an." : istBindrich() ? "Die Karbidlampe zischt und brennt." : "Die Öllampe brennt.") : "Lampe aus."); }
   if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) e.preventDefault();
 });
 addEventListener("keyup", (e) => { tasten[e.code] = false; });
@@ -99,7 +110,10 @@ const bodenHoehe = (x, z) => DRINNEN.an ? DRINNEN.y : aufBruecke(x, z) ?? spornB
 function gehe(dt) {
   const still = BLICK.an ? 0 : 1;
   const vor = still * (tasten.KeyW || tasten.ArrowUp ? 1 : 0) - (tasten.KeyS || tasten.ArrowDown ? 1 : 0), seit = still * (tasten.KeyD || tasten.ArrowRight ? 1 : 0) - (tasten.KeyA || tasten.ArrowLeft ? 1 : 0);
-  const tempo = tasten.ShiftLeft || tasten.ShiftRight ? 7 : 3.4, s = Math.sin(zschau.gier), c = Math.cos(zschau.gier);
+  // In den Kriechgängen des Kristallkellers geht es nur gebückt oder auf allen vieren voran
+  const auge = DRINNEN.an && DRINNEN.raum === "keller" && DRINNEN.auge ? DRINNEN.auge(zschau.x, zschau.z) : 1.65;
+  zschau.auge = (zschau.auge || 1.65) + (auge - (zschau.auge || 1.65)) * Math.min(1, dt * 6);
+  const tempo = (tasten.ShiftLeft || tasten.ShiftRight ? 7 : 3.4) * (auge < 1.2 ? 0.4 : 1), s = Math.sin(zschau.gier), c = Math.cos(zschau.gier);
   let dx = -s * vor + c * seit, dz = -c * vor - s * seit; const l = Math.hypot(dx, dz);
   if (l > 0) {
     const nx = zschau.x + dx / l * tempo * dt, nz = zschau.z + dz / l * tempo * dt, hNeu = bodenHoehe(nx, nz);
@@ -111,8 +125,8 @@ function gehe(dt) {
   const p = {x: zschau.x, z: zschau.z}; schiebeKreis(p, 0.4); zschau.x = p.x; zschau.z = p.z;
   zschau.y += (bodenHoehe(zschau.x, zschau.z) - zschau.y) * Math.min(1, dt * 12);
   const wippen = l > 0 ? Math.sin(laufzeit * 9) * 0.035 : 0;
-  camera.position.set(zschau.x, zschau.y + 1.65 + wippen, zschau.z); camera.rotation.set(zschau.nick, zschau.gier, 0, "YXZ");
-  lampe.intensity = zschau.lampe ? 4 : 0;
+  camera.position.set(zschau.x, zschau.y + zschau.auge + wippen, zschau.z); camera.rotation.set(zschau.nick, zschau.gier, 0, "YXZ");
+  lampe.intensity = zschau.lampe ? (DRINNEN.raum === "keller" ? 2.2 : 4) : 0;
 }
 
 // ===================== Wo bin ich? =====================
@@ -120,6 +134,7 @@ function gehe(dt) {
 // liegenden Ratssteinbruch (Wikipedia „Ehemaliger Ratssteinbruch Dölzschen“, Dresdner Glossar). Davor hieß er Unterer
 // Forsthausbruch; Sammler wie Zschau sprachen auch danach noch vom oberen und unteren Forsthausbruch.
 const RATSBRUCH_AB = 1872;
+const HEUTE_NAMEN = {"Carl Droop": ["Mineralienbörse Dresden", "Sonnabends und sonntags 10–17 Uhr · Händler aus der Region"], "Museum im Zwinger": ["Senckenbergmuseum", "Senckenberg Naturhistorische Sammlungen Dresden · Di–So 10–18 Uhr"], "Zuhause": ["Zuhause", "Julianes Wohnung nahe Dölzschen"], "Felsenkeller": ["Felsenkeller", "Gaststätte im Grund · abends Vereinsabend der Mineralienfreunde"]};
 function bruchName(q) {
   if (q.b.id === "R" && jetzt().getFullYear() < RATSBRUCH_AB) return "Unterer Forsthausbruch";
   return q.b.name;
@@ -128,11 +143,13 @@ const bruchAlterName = (q) => q.b.id === "R" && jetzt().getFullYear() >= RATSBRU
 function ortJetzt() {
   if (DRINNEN.an) return RAUM_ORT[DRINNEN.raum] || {name: "Drinnen", zusatz: ""};
   const q = bruchBereich(zschau.x, zschau.z);
+  if (q && HEUTE) return {name: "Ehemals " + bruchName(q) + ` (${q.b.id})`, zusatz: textHeute(q)};
   if (q) return {name: bruchName(q) + ` (${q.b.id})`, zusatz: (q.b.aktiv ? "in Betrieb – Schicht Montag bis Sonnabend 7–16 Uhr" : "stillgelegt") + (bruchAlterName(q) ? " · " + bruchAlterName(q) : "")};
-  if (imTunnel(zschau.x, zschau.z)) return {name: "Tunnel der Albertbahn", zusatz: "57 m durch den Fels am Forsthaus; wird 1894/95 beim Streckenausbau abgetragen"};
+  if (imTunnel(zschau.x, zschau.z)) return {name: "Straßentunnel am Forsthaus", zusatz: "durch den Felssporn über der Weißeritz"};
   const nah = BRUCH_ORTE.find(o => Math.hypot(o.eingang.x - zschau.x, o.eingang.z - zschau.z) < 22);
   if (nah) return {name: "Vor " + nah.b.name, zusatz: nah.b.lage};
   const g = GEBAEUDE.find(o => Math.hypot(o.x - zschau.x, o.z - zschau.z) < 32);
+  if (g && HEUTE && HEUTE_NAMEN[g.name]) return {name: HEUTE_NAMEN[g.name][0], zusatz: HEUTE_NAMEN[g.name][1]};
   if (g) return {name: g.name, zusatz: (ORTE.find(o => o.name === g.name || (g.name === "Zuhause" && o.id === "zuhause")) || {}).text || ""};
   const d = amFluss(zschau.x, zschau.z).d;
   return {name: "Plauenscher Grund", zusatz: d < TAL.aue ? "an der Weißeritz" : d < TAL.hang ? "am Hang" : "oben auf der Hochfläche"};
@@ -144,7 +161,7 @@ function meldung(text, dauer = 4) { $("meldung").textContent = text; $("meldung"
 
 // ===================== Karte: Überblick und Hingehen =====================
 // Zeichnet den Grund aus denselben Daten wie die Welt; ein Klick auf einen Bruch oder Ort und Zschau geht hin.
-const KARTEN_ZIELE = [...BRUCH_ORTE.map(q => ({get name() { return bruchName(q); }, kurz: q.b.id, x: q.eingang.x, z: q.eingang.z, bruch: q, aktiv: q.b.aktiv})), ...GEBAEUDE.map(g => ({name: g.name, x: g.x, z: g.z + 10}))];
+const KARTEN_ZIELE = [...BRUCH_ORTE.map(q => ({get name() { return bruchName(q); }, kurz: q.b.id, x: q.eingang.x, z: q.eingang.z, bruch: q, aktiv: q.b.aktiv})), ...GEBAEUDE.map(g => g.tuer ? {name: g.name, x: g.tuer.x + g.tuer.nx * 3, z: g.tuer.z + g.tuer.nz * 3} : {name: g.name, x: g.x, z: g.z + 10})];
 // Die Karte selbst (Messtischblatt aus dem 2D-Spiel) steht in teil4b_karte.js
 function zeigeKarte() { zeichneKarte(); oeffne("kartenPanel"); }
 $("kartenBild").onclick = (e) => {
@@ -156,18 +173,32 @@ $("kartenBild").onclick = (e) => {
 function geheHin(ziel) {
   const weg = Math.hypot(ziel.x - zschau.x, ziel.z - zschau.z) / MASS, minuten = Math.max(2, Math.round(weg / 70));
   ZEIT.minuten += minuten;
+
+  // Wer aus einem Raum heraus über die Karte losgeht, ist danach draußen
+  DRINNEN.an = false; DRINNEN.raum = null;
   zschau.x = ziel.x; zschau.z = ziel.z; zschau.y = bodenHoehe(ziel.x, ziel.z);
   if (ziel.bruch) zschau.gier = Math.atan2(ziel.bruch.ux, ziel.bruch.uz) + Math.PI;
   schliesse();
-  meldung(`Zschau geht zu ${ziel.name} – ${minuten} Minuten unterwegs.`);
+  meldung(`${SPIELER()} geht zu ${ziel.name} – ${minuten} Minuten unterwegs.`);
 }
 
 // ===================== Ablauf =====================
 const PANELE = ["start", "pause", "kartenPanel"];
 function oeffne(id) { pausiert = true; for (const p of PANELE) $(p).hidden = p !== id; if (document.pointerLockElement) document.exitPointerLock(); }
 function schliesse() { for (const p of PANELE) $(p).hidden = true; pausiert = false; if (!TEST) canvas.requestPointerLock(); }
-$("los").onclick = () => { schliesse(); meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6); };
-$("losBindrich").onclick = () => { ZEIT.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911; schliesse(); meldung("Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …", 8); };
+$("los").onclick = () => {
+  schliesse();
+
+  // Nach dem Neuladen zum Saisonwechsel steht die Meldung noch aus
+  if (STAND.naechsteMeldung) { meldung(STAND.naechsteMeldung, 9); delete STAND.naechsteMeldung; speichere(); return; }
+  meldung("Montagmorgen in Dresden-Plauen. Die Brüche des Grundes liegen die Weißeritz hinauf – M zeigt die Karte.", 6);
+};
+$("losBindrich").onclick = () => {
+  // Die Welt sieht 1911 anders aus (Brüche weiter im Hang, kein Bahntunnel mehr): Stand setzen und neu laden
+  ZEIT.minuten = STAND.minuten = (1911 - ZEIT.start.getFullYear()) * SAISON_TAGE * 1440 + 60; STAND.jahr = 1911;
+  STAND.naechsteMeldung = "Mai 1911. Johannes Bindrich hat die Sammlung des alten Professors Zschau übernommen. In der Isis erzählt man von einer Kluft mit schwarzen Quarzen im Ratssteinbruch …";
+  speichere(); location.reload();
+};
 $("weiter").onclick = schliesse; $("karteZu").onclick = schliesse;
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && !pausiert && !TEST) oeffne("pause"); });
 canvas.addEventListener("click", () => { if (!pausiert && document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
@@ -182,7 +213,7 @@ function schritt(dt) {
   bruchSchritt(dt);
   konkurrenzSchritt(dt);
   steinschlagSchritt(dt);
-  dresdenSchritt(dt);
+  dresdenSchritt(dt); heuteSchritt(dt); zettelSchritt(); geinitzSchritt();
   for (const r of MUEHLRAEDER) r.rotation.z -= dt * 0.8;
   bewegeRegen(dt);
 }
@@ -198,6 +229,6 @@ function schleife(t) {
   if (!pausiert) schritt(dt);
   else { camera.position.set(zschau.x, zschau.y + 1.65, zschau.z); camera.rotation.set(zschau.nick, zschau.gier, 0, "YXZ"); }
   zeigeHud(dt);
-  renderer.render(scene, camera);
+  portalSchritt(); renderer.render(scene, camera);
   requestAnimationFrame(schleife);
 }

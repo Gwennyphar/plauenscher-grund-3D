@@ -70,8 +70,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--tinte
 
 <div class="panel" id="start"><div class="karte">
   <h1 id="startTitel">Plauenscher Grund · 1891</h1>
-  <p class="unter">Du bist Ernst Fürchtegott Zschau (1828–1909), Oberlehrer im Ruhestand und Mineraliensammler in Dresden-Plauen. Du ziehst durch die Brüche des Plauenschen Grundes, fragst die Bruchmeister um Erlaubnis, kaufst den Arbeitern ihre Funde ab, handelst in Dresden und tauschst beim Isis-Abend im Felsenkeller. Nach Feierabend und sonntags sind die Brüche frei.</p>
-  <p class="klein">Etappe 1: Das Tal ist begehbar – die Weißeritz, die Mühlen, die Albertbahn, der Felsenkeller, die Begerburg und alle Brüche an ihrer Stelle. Lose Blöcke kannst du schon zerklopfen; wo es glitzert, steckt eine Kluft darin. Waschen an der Weißeritz, Vitrine und Sammelkiste zu Hause, Verkauf bei Droop. In den Brüchen in Betrieb arbeiten Steinbrecher (Montag bis Sonnabend 7–16 Uhr). Während der Schicht brauchst du den Erlaubnisschein vom Bruchmeister (20 Pfennige, E). Gegen Mittag (11:40–12:00) und vor Feierabend (15:40–16:00) wird geschossen: Beim Horn sofort zur Arbeiterhütte!</p>
+  <p class="unter" id="startUnter">Du bist Ernst Fürchtegott Zschau (1828–1909), Oberlehrer im Ruhestand und Mineraliensammler in Dresden-Plauen. Du ziehst durch die Brüche des Plauenschen Grundes, fragst die Bruchmeister um Erlaubnis, kaufst den Arbeitern ihre Funde ab, handelst in Dresden und tauschst beim Isis-Abend im Felsenkeller. Nach Feierabend und sonntags sind die Brüche frei.</p>
+  <p class="klein" id="startKlein">Etappe 1: Das Tal ist begehbar – die Weißeritz, die Mühlen, der Felsenkeller, die Begerburg und alle Brüche an ihrer Stelle. Lose Blöcke kannst du schon zerklopfen; wo es glitzert, steckt eine Kluft darin. Waschen an der Weißeritz, Vitrine und Sammelkiste zu Hause, Verkauf bei Droop. In den Brüchen in Betrieb arbeiten Steinbrecher (Montag bis Sonnabend 7–16 Uhr). Während der Schicht brauchst du den Erlaubnisschein vom Bruchmeister (20 Pfennige, E). Gegen Mittag (11:40–12:00) und vor Feierabend (15:40–16:00) wird geschossen: Beim Horn sofort zur Arbeiterhütte!</p>
   <table>
     <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>gehen · <kbd>Umschalt</kbd> schneller</td></tr>
     <tr><td><kbd>Maus</kbd></td><td>umsehen</td></tr>
@@ -85,7 +85,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--tinte
     <tr><td><kbd>L</kbd></td><td>Lampe an/aus (nachts)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
   </table>
-  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button>
+  <button id="los">Los – in den Grund</button> <button class="leise" id="losBindrich">Als Bindrich 1911 beginnen</button> <button class="leise" id="losHeute">Heute – als Juliane Ramm</button> <button class="leise" id="losGeinitz">Prolog: Geinitz 1871</button>
 </div></div>
 <div class="panel" id="pause" hidden><div class="karte"><h2>Pause</h2><p class="klein">Rucksack, Vitrine, Kiste, Geld und Spielzeit bleiben im Browser gespeichert.</p><button id="weiter">Weiter</button> <button class="leise" id="neuesSpiel">Neues Spiel</button></div></div>
 <div class="panel" id="kartenPanel" hidden><div class="karte">
@@ -107,3 +107,8 @@ import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 const $ = (id) => document.getElementById(id);
 const param = new URLSearchParams(location.search);
 const TEST = param.has("test");
+// Gegenwart (Etappe 5): Juliane Ramm in den stillgelegten Brüchen von heute; gewählt im Startbild, gemerkt im Browser
+const ZEIT_WAHL = "plauenscher-grund-3d-zeit";
+const HEUTE = param.has("heute") || (!param.has("damals") && !param.has("geinitz") && localStorage.getItem(ZEIT_WAHL) === "heute");
+// Prolog 1871: Hanns Bruno Geinitz sammelt eine Saison lang Versteinerungen
+const GEINITZ = !HEUTE && !param.has("damals") && (param.has("geinitz") || localStorage.getItem(ZEIT_WAHL) === "geinitz");
